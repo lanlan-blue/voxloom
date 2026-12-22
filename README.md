@@ -2,9 +2,11 @@
 
 一款中文原生 Mac 变声器。选个角色，戴上耳机，边说边调。通过附带的 **VoxLoom Cable 虚拟声卡**，把变声后的声音送进通话、直播或录屏软件。
 
-**[下载 macOS 版](https://raw.githubusercontent.com/lanlan-blue/voxloom/builds/VoxLoom-macOS.zip) · [校验和](docs/SHA256SUMS.txt) · [虚拟声卡安装与卸载](Driver/README.md) · [设计参考](docs/Research.md) · [English](docs/English.md)**
+**[下载 macOS 版](https://github.com/lanlan-blue/voxloom/releases/latest/download/VoxLoom-macOS.zip) · [备用下载](https://raw.githubusercontent.com/lanlan-blue/voxloom/builds/VoxLoom-macOS.zip) · [校验和](docs/SHA256SUMS.txt) · [虚拟声卡安装与卸载](Driver/README.md) · [设计参考](docs/Research.md) · [English](docs/English.md)**
 
 ![织声的十二种音色、调音台、麦克风与虚拟声卡选择器](docs/VoxLoom.jpg)
+
+[发行记录与独立驱动安装包](https://github.com/lanlan-blue/voxloom/releases/latest)
 
 ## 从试听开始
 

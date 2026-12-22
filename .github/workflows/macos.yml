@@ -10,8 +10,13 @@ permissions:
 jobs:
   verify:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: macos-latest
-    timeout-minutes: 15
+    # Use an Intel host to complement local arm64 testing. Both slices
+    # are still compiled and checked by the universal packaging script.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    concurrency:
+      group: verify-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v6
         with:
