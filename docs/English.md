@@ -1,6 +1,6 @@
 # VoxLoom
 
-A native, offline voice changer for macOS 14 or later, with a Chinese UI and an optional stereo virtual microphone. Apple Silicon and Intel builds are in the [same ZIP](https://github.com/lanlan-blue/voxloom/releases/latest).
+A native, offline voice changer for macOS 14 or later, with a Chinese UI and an optional stereo virtual microphone. Apple Silicon and Intel builds are in the [same ZIP](https://raw.githubusercontent.com/lanlan-blue/voxloom/builds/VoxLoom-macOS.zip).
 
 - Select a voice and click **试听** for a local preview using the macOS Tingting voice. You can also drag a clip into **文件变声** to compare dry and processed audio and export a mono 16-bit WAV.
 - For calls, open **音频设置** and install VoxLoom Cable, then restart your Mac. This requires administrator approval. An existing BlackHole 2ch device also works.

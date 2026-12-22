@@ -2,14 +2,14 @@
 
 一款中文原生 Mac 变声器。选个角色，戴上耳机，边说边调。通过附带的 **VoxLoom Cable 虚拟声卡**，把变声后的声音送进通话、直播或录屏软件。
 
-**[下载 macOS 版](https://github.com/lanlan-blue/voxloom/releases/latest) · [虚拟声卡安装与卸载](Driver/README.md) · [设计参考](docs/Research.md) · [English](docs/English.md)**
+**[下载 macOS 版](https://raw.githubusercontent.com/lanlan-blue/voxloom/builds/VoxLoom-macOS.zip) · [校验和](docs/SHA256SUMS.txt) · [虚拟声卡安装与卸载](Driver/README.md) · [设计参考](docs/Research.md) · [English](docs/English.md)**
 
 ![织声的十二种音色、调音台、麦克风与虚拟声卡选择器](docs/VoxLoom.jpg)
 
 ## 从试听开始
 
-1. 在 Releases 下载 `VoxLoom-macOS.zip`，解压后打开应用。需要 macOS 14 或更高版本，支持 Apple Silicon 与 Intel。
-2. 点「星际旅人」右上方的「试听」，再换成「复古电台」或「小黄叽」。预览由 macOS 的 Tingting 语音在本机生成，麦克风保持关闭。若缺少该语音，可在「文件变声」中导入自己的素材。
+1. 点击上方链接下载 `VoxLoom-macOS.zip`，解压后打开应用。需要 macOS 14 或更高版本，支持 Apple Silicon 与 Intel。
+2. 选中「星际旅人」，点右上方的「试听」，再换成「复古电台」或「小黄叽」。预览由 macOS 的 Tingting 语音在本机生成，麦克风保持关闭。若缺少该语音，可在「文件变声」中导入自己的素材。
 3. 想听自己的声音，可连接耳机，在「音频设置」选好麦克风与耳返设备，打开「耳返」并「启动变声」。首次启动时允许麦克风访问。录音、文件变声与本机试听均无需安装驱动。
 
 > 当前构建使用临时签名，PKG 未签名，均未经 Apple 公证。macOS 可能拦截下载的应用或安装包。可检查源码后[在本机编译](#从源码构建)。请保留系统安全保护。
