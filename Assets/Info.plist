@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>io.github.lanlan-blue.voxloom</string>
+    <key>CFBundleName</key><string>VoxLoom</string>
+    <key>CFBundleDisplayName</key><string>VoxLoom</string>
+    <key>CFBundleExecutable</key><string>VoxLoom</string>
+    <key>CFBundleIconFile</key><string>VoxLoom.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+    <key>CFBundleShortVersionString</key><string>1.0.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>VoxLoom 需要使用麦克风在本机实时变声。你可以选择耳机监听、录音或通过虚拟声卡把声音送到通话软件。</string>
+</dict>
+</plist>

@@ -13,7 +13,7 @@ static OSStatus capture(void *context, AudioUnitRenderActionFlags *flags,
         s->source.error = kAudioUnitErr_TooManyFramesToProcess;
         return s->source.error;
     }
-    AudioBufferList list = {1, {{1, frames * sizeof(float), s->captured}}};
+    AudioBufferList list = {1, {{1, frames * sizeof(float), s->source.scratch}}};
     OSStatus status = AudioUnitRender(s->source.unit, flags, timestamp, 1, frames, &list);
     if (status) {
         s->source.error = status;
@@ -45,8 +45,10 @@ static OSStatus playback(void *context, AudioUnitRenderActionFlags *flags,
             return sink->error;
         }
         buffer->mDataByteSize = frames * sizeof(float);
-        if (buffer->mData) memcpy(buffer->mData, sink->scratch, buffer->mDataByteSize);
-        else buffer->mData = sink->scratch;
+        if (!buffer->mData) buffer->mData = sink->scratch;
+        else if (buffer->mData != sink->scratch) {
+            memcpy(buffer->mData, sink->scratch, buffer->mDataByteSize);
+        }
     }
     return noErr;
 }

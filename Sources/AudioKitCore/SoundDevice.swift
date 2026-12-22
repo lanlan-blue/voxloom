@@ -40,7 +40,7 @@ extension LiveAudio {
             let transport = Hardware.number(id, kAudioDevicePropertyTransportType)
             let virtual = transport == kAudioDeviceTransportTypeVirtual ||
                 transport == kAudioDeviceTransportTypeAggregate ||
-                ["BlackHole", "Soundflower", "VoxLoom", "VB-Cable", "VB-CABLE"].contains {
+                ["BlackHole", "Soundflower", "VoxLoom", "VB-Cable"].contains {
                     name.localizedCaseInsensitiveContains($0)
                 }
             let input = Hardware.hasChannels(id, scope: kAudioObjectPropertyScopeInput)

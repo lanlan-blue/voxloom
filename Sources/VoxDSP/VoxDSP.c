@@ -214,8 +214,8 @@ static inline float diffuse(Delay *d, float x) {
 }
 
 static inline float space(VLProcessor *s, float x, VLParams p) {
-    // Scale both sends and returns. A disabled effect must never leak old
-    // samples into bypass or start by replaying the previous dry phrase.
+    // Scale both sends and returns so a disabled effect cannot record dry
+    // audio or bleed tails into the neutral output.
     float repeats = comb(&s->echo, x * p.echo, 0.2f + 0.45f * p.echo, s->damping);
     x += fminf(1, p.echo * 10) * 0.78f * repeats;
     float wet = 0;
@@ -236,6 +236,12 @@ static inline float limit(float x) {
 void vl_process(VLProcessor *s, const float *input, float *output, int count, VLParams params) {
     if (!s || !output || count <= 0) return;
     params = clean(params);
+    // A muted phrase must not be replayed by the pitch and delay buffers
+    // when gain returns. Advance the histories with silence instead.
+    if (params.gain == 0) {
+        input = NULL;
+        s->pads.active = 0;
+    }
     if (!s->initialized) {
         s->smooth = params;
         s->initialized = 1;

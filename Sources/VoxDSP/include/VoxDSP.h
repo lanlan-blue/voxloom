@@ -17,7 +17,7 @@ typedef struct {
     float echo;
     float drive;
     float mix;    // 0 = dry voice, 1 = processed voice
-    float gain;   // master amplitude, [0, 2], 1 = unity
+    float gain;   // master amplitude, [0, 2], 1 = unity, 0 = mute source + output
     float gate;   // 0 = disabled
 } VLParams;
 

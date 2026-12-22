@@ -8,6 +8,7 @@ public enum AudioError: LocalizedError {
     case invalidRate
     case deviceChanged(String)
     case notRunning
+    case recordingActive
     case system(String, OSStatus)
 
     public var errorDescription: String? {
@@ -20,6 +21,8 @@ public enum AudioError: LocalizedError {
             return "「\(name)」已断开或采样率已改变，请重新选择音频设备。"
         case .notRunning:
             return "请先启动麦克风。"
+        case .recordingActive:
+            return "请先结束录音再切换音频设备。"
         case let .system(context, status):
             return "\(context)（Core Audio \(status)）"
         }
@@ -32,6 +35,7 @@ public final class LiveAudio {
     private let lock = NSLock()
     private var stream: OpaquePointer?
     private var active: [SoundDevice] = []
+    private var recording = false
 
     public init() {}
     deinit { stop() }
@@ -39,6 +43,7 @@ public final class LiveAudio {
     public func start(input: SoundDevice, output: SoundDevice?,
                       monitor: SoundDevice?, params: VLParams) throws {
         try lock.withLock {
+            guard !recording else { throw AudioError.recordingActive }
             try Self.validate(input: input, output: output, monitor: monitor)
             let route = [input, output, monitor].compactMap { $0 }
             try Self.verify(route)
@@ -82,6 +87,7 @@ public final class LiveAudio {
         if let stream { vl_stream_destroy(stream) }
         stream = nil
         active = []
+        recording = false
     }
 
     public func update(_ params: VLParams) {
@@ -121,9 +127,11 @@ public final class LiveAudio {
     public func beginRecording(to url: URL) throws {
         try lock.withLock {
             guard let stream else { throw AudioError.notRunning }
+            guard !recording else { throw AudioError.recordingActive }
             guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
             let status = vl_stream_record(stream, url as CFURL)
             guard status == noErr else { throw AudioError.system("无法创建录音文件", status) }
+            recording = true
         }
     }
 
@@ -131,6 +139,7 @@ public final class LiveAudio {
         try lock.withLock {
             guard let stream else { return }
             let status = vl_stream_finish(stream)
+            recording = false
             guard status == noErr else { throw AudioError.system("录音未完整保存", status) }
         }
     }

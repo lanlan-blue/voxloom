@@ -101,3 +101,25 @@ private var dry: VLParams {
     #expect(Set(devices.map(\.id)).count == devices.count)
     #expect(devices.allSatisfy { !$0.uid.isEmpty && $0.sampleRate > 0 && ($0.hasInput || $0.hasOutput) })
 }
+
+@Test func stalledDestinationDropsStaleAudio() throws {
+    let stream = try #require(vl_stream_create(48_000, 48_000, 48_000, dry))
+    defer { vl_stream_destroy(stream) }
+    let input = [Float](repeating: 0.25, count: 512)
+    var main = [Float](repeating: 0, count: 512)
+    var monitor = main
+    // Stop reading the monitor until its private queue is full.
+    for _ in 0..<150 {
+        vl_stream_push(stream, input, 512)
+        vl_stream_pull(stream, 0, &main, 512)
+    }
+    #expect(main.allSatisfy { abs($0 - 0.25) < 0.0001 })
+    vl_stream_pull(stream, 1, &monitor, 512)
+    #expect(monitor.allSatisfy { $0 == 0 })
+    let fresh = [Float](repeating: -0.1, count: 512)
+    for _ in 0..<5 {
+        vl_stream_push(stream, fresh, 512)
+        vl_stream_pull(stream, 1, &monitor, 512)
+    }
+    #expect(monitor.allSatisfy { abs($0 + 0.1) < 0.0001 })
+}

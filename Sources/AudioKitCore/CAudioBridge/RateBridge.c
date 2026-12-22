@@ -5,20 +5,27 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CAPACITY = 65536, MASK = CAPACITY - 1, TAPS = 32, PHASES = 256 };
+enum { TAPS = 32, PHASES = 256 };
 struct VLFifo {
     _Atomic uint64_t written, read;
     _Atomic UInt32 block;
-    float samples[CAPACITY];
+    _Atomic bool overflow;
+    size_t capacity, mask;
     float kernel[PHASES][TAPS];
     double rate, step, fraction, error;
     bool primed;
     float fade;
+    float samples[];
 };
 
 VLFifo *vl_fifo_create(double sourceRate, double sinkRate) {
-    VLFifo *q = calloc(1, sizeof(*q));
+    // Prime even at the largest callback and a 192 kHz -> 8 kHz ratio.
+    size_t capacity = 65536;
+    while (capacity < VL_MAX_BLOCK * (sourceRate / sinkRate + 2) + TAPS) capacity *= 2;
+    VLFifo *q = calloc(1, sizeof(*q) + capacity * sizeof(float));
     if (!q) return NULL;
+    q->capacity = capacity;
+    q->mask = capacity - 1;
     q->rate = sourceRate;
     q->step = sourceRate / sinkRate;
 
@@ -42,10 +49,13 @@ VLFifo *vl_fifo_create(double sourceRate, double sinkRate) {
 void vl_fifo_write(VLFifo *q, const float *samples, UInt32 count) {
     uint64_t w = atomic_load_explicit(&q->written, memory_order_relaxed);
     uint64_t r = atomic_load_explicit(&q->read, memory_order_acquire);
-    if (w - r + count > CAPACITY) return;  // Consumer trims the backlog on resume.
-    size_t first = CAPACITY - (w & MASK);
+    if (w - r + count > q->capacity) {
+        atomic_store(&q->overflow, true);
+        return;
+    }
+    size_t first = q->capacity - (w & q->mask);
     if (first > count) first = count;
-    memcpy(q->samples + (w & MASK), samples, first * sizeof(float));
+    memcpy(q->samples + (w & q->mask), samples, first * sizeof(float));
     memcpy(q->samples, samples + first, (count - first) * sizeof(float));
     atomic_store_explicit(&q->block, count, memory_order_relaxed);
     atomic_store_explicit(&q->written, w + count, memory_order_release);
@@ -54,6 +64,13 @@ void vl_fifo_write(VLFifo *q, const float *samples, UInt32 count) {
 void vl_fifo_read(VLFifo *q, float *samples, UInt32 count) {
     uint64_t r = atomic_load_explicit(&q->read, memory_order_relaxed);
     uint64_t w = atomic_load_explicit(&q->written, memory_order_acquire);
+    if (atomic_exchange(&q->overflow, false)) {
+        // Do not replay stale mic audio after a long device stall or sleep.
+        atomic_store_explicit(&q->read, w, memory_order_release);
+        q->primed = false;
+        memset(samples, 0, count * sizeof(float));
+        return;
+    }
     UInt32 block = atomic_load_explicit(&q->block, memory_order_relaxed);
     double request = count * q->step;
     // Leave one input block beyond the output callback plus filter lookahead.
@@ -78,7 +95,7 @@ void vl_fifo_read(VLFifo *q, float *samples, UInt32 count) {
     for (; i < count && w - r >= TAPS; ++i) {
         const float *filter = q->kernel[(int)(q->fraction * PHASES)];
         float y = 0;
-        for (int k = 0; k < TAPS; ++k) y += q->samples[(r + k) & MASK] * filter[k];
+        for (int k = 0; k < TAPS; ++k) y += q->samples[(r + k) & q->mask] * filter[k];
         q->fade = fminf(1, q->fade + 1.f / 64);
         samples[i] = y * q->fade;
         q->fraction += step;

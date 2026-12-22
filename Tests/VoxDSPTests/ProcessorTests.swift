@@ -1,4 +1,4 @@
-import Foundation
+import Darwin
 import Testing
 import VoxDSP
 
@@ -134,5 +134,21 @@ func shiftedPitchAndLevel(rate: Int) throws {
     #expect(output.allSatisfy { $0.isFinite && abs($0) <= 1 })
     p.gain = 0
     vl_process(dsp, input, &output, 8, p)
+    #expect(output.allSatisfy { $0 == 0 })
+}
+
+@Test func mutedSpeechCannotEnterDelayBuffers() throws {
+    let dsp = try #require(vl_create(48_000))
+    defer { vl_destroy(dsp) }
+    var p = neutral
+    p.gain = 0
+    p.pitch = -4
+    p.echo = 1
+    p.reverb = 0.7
+    let phrase = sine(180, seconds: 0.25)
+    var output = [Float](repeating: 0, count: 48_000)
+    vl_process(dsp, phrase, &output, Int32(phrase.count), p)
+    p.gain = 1
+    vl_process(dsp, nil, &output, 48_000, p)
     #expect(output.allSatisfy { $0 == 0 })
 }

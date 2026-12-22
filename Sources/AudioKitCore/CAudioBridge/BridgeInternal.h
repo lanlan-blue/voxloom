@@ -23,7 +23,7 @@ typedef struct {
 struct VLStream {
     VLEndpoint source, sinks[VL_SINKS];
     VLProcessor *dsp;
-    float captured[VL_MAX_BLOCK], processed[VL_MAX_BLOCK];
+    float processed[VL_MAX_BLOCK];
 
     // Each thread owns one slot and swaps with the atomic middle slot.
     VLParams params[3];

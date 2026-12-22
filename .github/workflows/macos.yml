@@ -1,0 +1,42 @@
+name: macOS
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: ./Scripts/test.sh
+      - run: ./Scripts/build.sh
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check app version
+        run: test "v$(plutil -extract CFBundleShortVersionString raw Assets/Info.plist)" = "$GITHUB_REF_NAME"
+      - run: ./Scripts/test.sh
+      - run: ./Scripts/build.sh
+      - name: Publish universal app and optional cable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && shasum -a 256 VoxLoom-macOS.zip VoxLoomCable.pkg > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "织声 VoxLoom $GITHUB_REF_NAME" \
+            --notes-file docs/Release.md dist/VoxLoom-macOS.zip dist/VoxLoomCable.pkg dist/SHA256SUMS.txt
