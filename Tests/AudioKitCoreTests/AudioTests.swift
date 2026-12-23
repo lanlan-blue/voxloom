@@ -46,6 +46,24 @@ private var dry: VLParams {
     #expect(main.allSatisfy { $0 == 0 })
 }
 
+@Test func resampledTransientsStayWithinFullScale() throws {
+    let stream = try #require(vl_stream_create(48_000, 44_100, 48_000, dry))
+    defer { vl_stream_destroy(stream) }
+    // A square wave makes the sinc interpolator overshoot the DSP limiter.
+    let square: [Float] = (0..<480).map { ($0 / 24).isMultiple(of: 2) ? 1.5 : -1.5 }
+    var main = [Float](repeating: 0, count: 441)
+    var monitor = [Float](repeating: 0, count: 480)
+    for _ in 0..<12 {
+        vl_stream_push(stream, square, 480)
+        vl_stream_pull(stream, 0, &main, 441)
+        vl_stream_pull(stream, 1, &monitor, 480)
+    }
+    for output in [main, monitor] {
+        #expect(output.allSatisfy { $0.isFinite && abs($0) <= 1 })
+        #expect(output.contains { abs($0) > 0.9 })
+    }
+}
+
 @Test func recordingAndPads() throws {
     let stream = try #require(vl_stream_create(48_000, 0, 0, dry))
     defer { vl_stream_destroy(stream) }

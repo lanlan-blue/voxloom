@@ -174,8 +174,8 @@ struct Shortcuts: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("键盘快捷键").face(22, .bold)
             Text("在织声窗口中使用").foregroundStyle(Color.soft)
-            ForEach([("启动或停止变声", "⌘ ↩"), ("切换内置音色", "⌘ 1 – 9"),
-                     ("触发音效", "⌥ 1 – 6"), ("选择音频文件", "⌘ O"),
+            ForEach([("启动或停止变声", "⌘ ↩"), ("熊二至蜡笔小新", "⌘ 1 – 9"),
+                     ("音色库翻页", "⌘ [ / ]"), ("触发音效", "⌥ 1 – 6"), ("选择音频文件", "⌘ O"),
                      ("音频设置", "⌘ ,")], id: \.0) { item in
                 HStack {
                     Text(item.0)

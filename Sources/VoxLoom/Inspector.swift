@@ -47,11 +47,12 @@ struct Fader: View {
     var range: ClosedRange<Float> = 0...1
     var unit = "%"
     var accent = Color.lavender
-    var step: Float { unit == "st" ? 1 : 0.01 }
+    var step: Float { unit == "st" ? 0.1 : 0.01 }
     var fraction: CGFloat { CGFloat((value - range.lowerBound) / (range.upperBound - range.lowerBound)) }
     var readout: String {
-        let scaled = Int((value * (unit == "st" ? 1 : 100)).rounded())
-        return (range.lowerBound < 0 && scaled > 0 ? "+" : "") + String(scaled) + (unit == "st" ? " st" : "%")
+        if unit == "st" { return String(format: "%+.1f st", value) }
+        let scaled = Int((value * 100).rounded())
+        return (range.lowerBound < 0 && scaled > 0 ? "+" : "") + String(scaled) + "%"
     }
 
     var body: some View {
@@ -87,7 +88,9 @@ struct Fader: View {
 
 struct Inspector: View {
     @EnvironmentObject private var s: Studio
-    @State private var advanced = false
+    let availableHeight: CGFloat
+    @State private var pane = "声线"
+    @State private var showNotes = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -95,8 +98,16 @@ struct Inspector: View {
                 Portrait(index: s.voice.art).frame(width: 52, height: 52).clipShape(Circle())
                     .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1.5))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(s.voice.subtitle).face(10, .bold).tracking(1.6).foregroundStyle(Color.lavender)
-                    Text(s.voice.name).face(21, .bold).lineLimit(1).minimumScaleFactor(0.7)
+                    Text((s.voice.art >= 12 && s.voice.subtitle != "CUSTOM" ? "拟声 · " : "") + s.voice.subtitle)
+                        .face(11, .semibold).tracking(0.6).foregroundStyle(Color.lavender).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(s.voice.name).face(21, .bold).lineLimit(1).minimumScaleFactor(0.7)
+                        Button { showNotes = true } label: {
+                            Image(systemName: "info.circle").face(13).foregroundColor(.lavender)
+                        }.help("表演提示与网络参考").popover(isPresented: $showNotes) {
+                            PerformanceNotes(item: s.voice)
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
                 if s.active {
@@ -105,34 +116,66 @@ struct Inspector: View {
                         .padding(.horizontal, 11).frame(height: 32).tile(.white.opacity(0.12), 18)
                 } else {
                     Button { s.preview(.demo) } label: {
-                        Label(s.playback == .demo ? "停止" : "试听", systemImage: s.playback == .demo ? "stop.fill" : "play.fill")
+                        Label(s.playback == .demo ? (s.preparing ? "准备中" : "停止") : "试听",
+                              systemImage: s.playback == .demo ? "stop.fill" : "play.fill")
                             .face(13, .semibold).padding(.horizontal, 14).frame(height: 34)
                             .tile(.white.opacity(0.15), 18)
-                    }.help("使用本机合成语音试听，无需麦克风")
+                    }.help("使用下方选择的素材试听，无需麦克风")
                 }
             }
+            if !s.active {
+                HStack(spacing: 4) {
+                    ForEach(Audition.allCases, id: \.self) { option in
+                        Button {
+                            if option == .local {
+                                if let url = s.auditionFile, s.audition != .local { s.useRecording(url) }
+                                else { s.chooseAudition() }
+                            } else { s.audition = option }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if option == .local { Image(systemName: "folder") }
+                                Text(option.rawValue)
+                            }.face(12, .semibold).frame(maxWidth: .infinity, minHeight: 25)
+                                .foregroundColor(s.audition == option ? .white : .white.opacity(0.62))
+                                .tile(s.audition == option ? Color.white.opacity(0.17) : .clear, 7)
+                        }.help(option == .local ? (s.auditionFile?.lastPathComponent ?? "选择本机音频") + " · 再点可更换" :
+                            option == .line ? s.voice.performance.line : Performance.comparison.line)
+                    }
+                }.padding(3).tile(.black.opacity(0.13), 10).padding(.top, 12)
+            }
             Contour(level: s.outputMeter, active: s.active || s.playback != nil, seed: s.voice.art)
-                .frame(minHeight: 40, idealHeight: 81, maxHeight: 116)
+                .frame(height: max(22, min(116, availableHeight - (s.active ? 438 : 481))))
             HStack(spacing: 19) {
-                ForEach([false, true], id: \.self) { mode in
-                    Button { advanced = mode } label: {
-                        Text(mode ? "进阶效果" : "基础调音").face(14, .semibold)
-                            .foregroundColor(advanced == mode ? .white : .white.opacity(0.52))
+                ForEach(["声线", "基础", "效果"], id: \.self) { mode in
+                    Button { pane = mode } label: {
+                        Text(mode).face(14, .semibold)
+                            .foregroundColor(pane == mode ? .white : .white.opacity(0.52))
                             .padding(.bottom, 11).overlay(alignment: .bottom) {
-                                if mode == advanced { Capsule().fill(Color.lavender).frame(height: 2) }
+                                if mode == pane { Capsule().fill(Color.lavender).frame(height: 2) }
                             }
                     }
                 }
                 Spacer()
                 Button {
-                    s.patch = s.voice.patch; s.gain = 1; s.enabled = true
+                    s.patch = s.preset(s.voice); s.gain = 1; s.enabled = true
                 } label: {
                     Label("重置", systemImage: "arrow.counterclockwise")
                         .face(12).foregroundColor(.white.opacity(0.72)).padding(.bottom, 11)
                 }
             }.overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.12)).frame(height: 1) }
             VStack(spacing: 6) {
-                if advanced {
+                if pane == "声线" {
+                    Fader(title: "音高", value: $s.patch.pitch, range: -12...12, unit: "st")
+                    Spacer(minLength: 0)
+                    Fader(title: "共振峰", value: $s.patch.formant, range: -6...6, unit: "st")
+                        .help("向左更圆厚，向右更细亮，保留当前音高")
+                    Spacer(minLength: 0)
+                    Fader(title: "鼻音", value: $s.patch.nasal)
+                    Spacer(minLength: 0)
+                    Fader(title: "气声", value: $s.patch.breath)
+                    Spacer(minLength: 0)
+                    Fader(title: "语调起伏", value: $s.patch.wobble, accent: Color.mintGlow)
+                } else if pane == "效果" {
                     Fader(title: "机械感", value: $s.patch.robot)
                     Spacer(minLength: 0)
                     Fader(title: "无线电", value: $s.patch.radio)
@@ -143,7 +186,7 @@ struct Inspector: View {
                     Spacer(minLength: 0)
                     Fader(title: "噪声门", value: $s.patch.gate)
                 } else {
-                    Fader(title: "音高", value: $s.patch.pitch, range: -12...12, unit: "st")
+                    Fader(title: "低吼", value: $s.patch.growl)
                     Spacer(minLength: 0)
                     Fader(title: "明亮度", value: $s.patch.tone, range: -1...1)
                     Spacer(minLength: 0)
@@ -153,7 +196,7 @@ struct Inspector: View {
                     Spacer(minLength: 0)
                     Fader(title: "输出音量", value: $s.gain, range: 0...2, accent: Color.mintGlow)
                 }
-            }.padding(.vertical, 17)
+            }.padding(.vertical, 12)
             HStack(spacing: 12) {
                 Button { s.enabled.toggle() } label: {
                     HStack(spacing: 6) {
@@ -169,11 +212,31 @@ struct Inspector: View {
             }
         }
         .foregroundColor(.white)
-        .padding(.horizontal, 23).padding(.vertical, 22)
+        .padding(.horizontal, 23).padding(.vertical, 19)
         .background {
             RoundedRectangle(cornerRadius: 24, style: .continuous).fill(
                 RadialGradient(colors: [Color(0x46386c), Color(0x27243f), Color(0x202031)],
                                center: .topLeading, startRadius: 0, endRadius: 360))
         }
+    }
+}
+
+struct PerformanceNotes: View {
+    var item: Voice
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(item.name + " · 试着这样说").face(16, .bold)
+            Text("「\(item.performance.line)」").face(14, .semibold).foregroundColor(.violet)
+            Text(item.performance.cue).face(13)
+            if let link = item.performance.reference {
+                Link(destination: link) {
+                    Label("浏览器中听参考", systemImage: "arrow.up.right.square")
+                        .foregroundColor(.violet).face(13, .semibold)
+                }
+            }
+            Text("角色台词按角色音高校准系统朗读。用「同句对比」或「我的音频」试听实际参数。实时效果取决于你的嗓音和语气。")
+                .face(12).foregroundColor(.soft)
+        }.fixedSize(horizontal: false, vertical: true).frame(width: 266, alignment: .leading)
+            .padding(19).foregroundColor(.ink)
     }
 }

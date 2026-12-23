@@ -104,7 +104,9 @@ public enum Offline {
 
         // Flush delayed pitch grains and stop once a complete echo period
         // stays below -80 dBFS. A hard bound also limits pathological tails.
-        var seconds = params.pitch != 0 || params.robot > 0 ? 0.1 : 0
+        let character = params.formant != 0 || params.nasal > 0 || params.breath > 0 ||
+            params.growl > 0 || params.wobble > 0
+        var seconds = params.pitch != 0 || params.robot > 0 || character ? 0.1 : 0
         if params.echo > 0 { seconds += 6 }
         if params.reverb > 0 { seconds += 3 }
         var remaining = Int(rate * seconds)

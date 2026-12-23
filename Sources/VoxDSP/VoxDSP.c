@@ -1,4 +1,5 @@
 #include "VoxDSP.h"
+#include "Character.h"
 #include "Filter.h"
 #include "Pads.h"
 #include "Pitch.h"
@@ -28,6 +29,7 @@ typedef struct {
 
 struct VLProcessor {
     VLPitch *pitch;
+    VLCharacter *character;
     VLPads pads;
     VLParams smooth;
     int initialized;
@@ -99,8 +101,9 @@ VLProcessor *vl_create(double rate) {
     VLProcessor *s = calloc(1, sizeof(*s) + (size_t)ceil(rate * 0.45) * sizeof(float));
     if (!s) return NULL;
     s->pitch = vl_pitch_create(rate);
-    if (!s->pitch) {
-        free(s);
+    s->character = vl_character_create(rate);
+    if (!s->pitch || !s->character) {
+        vl_destroy(s);
         return NULL;
     }
     s->pads.secondsPerSample = 1 / rate;
@@ -126,6 +129,7 @@ VLProcessor *vl_create(double rate) {
 void vl_destroy(VLProcessor *s) {
     if (!s) return;
     free(s->pitch);
+    free(s->character);
     free(s);
 }
 
@@ -148,6 +152,11 @@ static VLParams clean(VLParams p) {
     p.mix = bounded(p.mix, 0, 1);
     p.gain = bounded(p.gain, 0, 2);
     p.gate = bounded(p.gate, 0, 1);
+    p.formant = bounded(p.formant, -6, 6);
+    p.nasal = bounded(p.nasal, 0, 1);
+    p.breath = bounded(p.breath, 0, 1);
+    p.growl = bounded(p.growl, 0, 1);
+    p.wobble = bounded(p.wobble, 0, 1);
     return p;
 }
 
@@ -165,6 +174,10 @@ static inline void update(VLParams *p, VLParams target, float speed) {
     p->mix = approach(p->mix, target.mix, speed);
     p->gain = target.gain == 0 ? 0 : approach(p->gain, target.gain, speed);
     p->gate = approach(p->gate, target.gate, speed);
+    p->formant = approach(p->formant, target.formant, speed);
+    p->nasal = approach(p->nasal, target.nasal, speed);
+    p->breath = approach(p->breath, target.breath, speed);
+    p->growl = approach(p->growl, target.growl, speed);
 }
 
 static inline float gated(VLProcessor *s, float x, float amount) {
@@ -246,13 +259,14 @@ void vl_process(VLProcessor *s, const float *input, float *output, int count, VL
         s->smooth = params;
         s->initialized = 1;
     }
-    vl_pitch_prepare(s->pitch, params.pitch);
+    vl_pitch_prepare(s->pitch, params.pitch, params.wobble);
     VLParams *p = &s->smooth;
     for (int i = 0; i < count; ++i) {
         update(p, params, s->slew);
         float x = input ? bounded(input[i], -8, 8) : 0;
         float dry = gated(s, x, p->gate);
         float wet = vl_pitch_tick(s->pitch, dry);
+        wet = vl_character_tick(s->character, wet, p);
         wet = color(s, wet, *p);
         wet = space(s, wet, *p);
         float voice = dry + p->mix * (wet - dry);

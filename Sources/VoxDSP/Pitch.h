@@ -4,7 +4,7 @@
 typedef struct VLPitch VLPitch;
 
 VLPitch *vl_pitch_create(double rate);
-void vl_pitch_prepare(VLPitch *s, float semitones);
+void vl_pitch_prepare(VLPitch *s, float semitones, float wobble);
 float vl_pitch_tick(VLPitch *s, float sample);
 
 #endif

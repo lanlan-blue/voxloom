@@ -4,9 +4,9 @@ import Testing
 import VoxDSP
 
 @Test func distinctVoices() throws {
-    #expect(Voice.bank.count == 12)
+    #expect(Voice.bank.count == 36)
     #expect(Set(Voice.bank.map(\.id)).count == Voice.bank.count)
-    #expect(Set(Voice.bank.map(\.art)) == Set(0..<12))
+    #expect(Set(Voice.bank.map(\.art)) == Set(0..<36))
     let input = (0..<24000).map { Float(0.16 * sin(Double($0) * 0.039)) }
     var outputs = Set<[Float]>()
     for voice in Voice.bank {
@@ -35,4 +35,103 @@ import VoxDSP
     let bytes = try JSONEncoder().encode(custom)
     #expect(try JSONDecoder().decode(Voice.self, from: bytes) == custom)
     #expect(custom.patch.parameters(enabled: false).mix == 0)
+}
+
+@Test func legacyVoiceLibraryMigratesWithoutChangingSound() throws {
+    // Frozen 1.x data, independent of the current encoder and default values.
+    let json = """
+    [{"id":"old","name":"我的电台","subtitle":"CUSTOM","art":7,"patch":{
+        "pitch":-3,"tone":0.21,"robot":0.12,"radio":0.85,"reverb":0.1,
+        "echo":0.14,"drive":0.17,"mix":0.93,"gate":0.22
+    }}]
+    """
+    let decoded = try JSONDecoder().decode([Voice].self, from: Data(json.utf8))
+    let voice = try #require(decoded.first)
+    #expect(voice.id == "old" && voice.name == "我的电台" && voice.art == 7)
+    let p = voice.patch.parameters()
+    #expect(p.pitch == -3 && p.tone == 0.21 && p.robot == 0.12)
+    #expect(p.radio == 0.85 && p.reverb == 0.1 && p.echo == 0.14)
+    #expect(p.drive == 0.17 && p.mix == 0.93 && p.gate == 0.22)
+    #expect([p.formant, p.nasal, p.breath, p.growl, p.wobble] == [0, 0, 0, 0, 0])
+}
+
+@Test func characterControlsSurviveSaveAndReachDSP() throws {
+    let base = try #require(Voice.featured.first)
+    var patch = base.patch
+    patch.formant = -3.4
+    patch.nasal = 0.67
+    patch.breath = 0.16
+    patch.growl = 0.32
+    patch.wobble = 0.51
+    patch.mix = 0.94
+    patch.gate = 0.12
+    let custom = base.customized("会唱歌的小熊", patch: patch)
+    #expect(custom.id != base.id && custom.art == base.art)
+    let bytes = try JSONEncoder().encode([custom])
+    let restored = try JSONDecoder().decode([Voice].self, from: bytes)
+    #expect(restored == [custom])
+    let saved = try #require(restored.first)
+    let p = saved.patch.parameters(gain: 1.25)
+    #expect(p.formant == -3.4 && p.nasal == 0.67 && p.breath == 0.16)
+    #expect(p.growl == 0.32 && p.wobble == 0.51)
+    #expect(p.mix == 0.94 && p.gate == 0.12 && p.gain == 1.25)
+    let bypass = saved.patch.parameters(gain: 0.75, enabled: false)
+    #expect(bypass.mix == 0 && bypass.gate == 0 && bypass.gain == 0.75)
+}
+
+@Test func featuredCharactersKeepLegacyArtworkAndDistinctPatches() {
+    let legacy = ["clean", "orbit", "bass", "chip", "byte", "trick", "wisp", "am",
+                  "ufo", "luna", "wolf", "host"]
+    #expect(Voice.bank.prefix(12).map(\.id) == legacy)
+    #expect(Voice.bank.prefix(12).map(\.art) == Array(0..<12))
+    #expect(Voice.featured.prefix(3).map(\.name) == ["熊二", "奶龙", "奶娃"])
+    #expect(Voice.featured.map(\.art) == Array(12..<36) + Array(0..<12))
+    #expect(Voice.featured.suffix(12).map(\.id) == legacy)
+    for (index, voice) in Voice.bank.enumerated() {
+        #expect(!Voice.bank.prefix(index).contains { $0.patch == voice.patch })
+    }
+}
+
+@Test func wobbleAloneFlushesDelayedVoiceWithoutExtendingBypass() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let source = dir.appendingPathComponent("chime.wav")
+    let output = dir.appendingPathComponent("tail.wav")
+    try Pad.sound(0, gain: 0.8).write(to: source)
+    let clean = try #require(Voice.bank.first { $0.id == "clean" })
+    var patch = clean.patch
+    patch.wobble = 0.75
+    // End the 48 kHz input while the chime is still ringing. With wobble,
+    // the pitch shifter has pending audio even though pitch itself is zero.
+    try Offline.render(from: source, to: output, params: patch.parameters(), limit: 0.1)
+    try autoreleasepool {
+        let file = try AVAudioFile(forReading: output)
+        try #require(file.length > 4800 && file.length <= 9600)
+        file.framePosition = 4800
+        let tail = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 960))
+        try file.read(into: tail)
+        let data = try #require(tail.floatChannelData?[0])
+        let audible = UnsafeBufferPointer(start: data, count: Int(tail.frameLength)).contains { abs($0) > 0.01 }
+        #expect(audible)
+    }
+    try Offline.render(from: source, to: output, params: patch.parameters(enabled: false), limit: 0.1)
+    let dry = try AVAudioFile(forReading: output)
+    #expect(dry.length == 4800)
+}
+
+@Test func browseAndAuditionScripts() {
+    #expect(Voice.bank.filter { $0.matches("Nai Long") }.map(\.name) == ["奶龙"])
+    #expect(Voice.bank.filter { $0.matches("熊出没") }.map(\.name) == ["熊二", "熊大", "光头强"])
+    #expect(Voice.bank.filter { $0.matches("萌娃") }.map(\.name) == ["奶娃"])
+    #expect(Voice.bank.filter { $0.matches("xiong er") }.map(\.name) == ["熊二"])
+    #expect(Voice.bank.filter { $0.matches("xingji lu ren") }.map(\.name) == ["星际旅人"])
+    #expect(Voice.bank.filter { $0.matches("    ") }.count == Voice.bank.count)
+    #expect(Set(Voice.bank.map { $0.performance.line }).count == Voice.bank.count)
+    for voice in Voice.bank {
+        #expect(voice.performance.line != Performance.comparison.line)
+        #expect((135...230).contains(voice.performance.rate))
+        #expect(!voice.performance.cue.isEmpty)
+        if let ref = voice.performance.reference { #expect(ref.scheme == "https") }
+    }
 }

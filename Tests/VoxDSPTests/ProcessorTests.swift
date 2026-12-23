@@ -62,10 +62,31 @@ func shiftedPitchAndLevel(rate: Int) throws {
     }
 }
 
+@Test(arguments: [128, 4736])
+func livePitchChangesAvoidClicks(interval: Int) throws {
+    let dsp = try #require(vl_create(48_000))
+    defer { vl_destroy(dsp) }
+    var y = sine(170)
+    y.withUnsafeMutableBufferPointer { buffer in
+        var p = neutral
+        for offset in stride(from: 0, to: buffer.count, by: 128) {
+            p.pitch = (offset / interval).isMultiple(of: 2) ? -12 : 12
+            let ptr = buffer.baseAddress! + offset
+            vl_process(dsp, ptr, ptr, 128, p)
+        }
+    }
+    // A 0.2-amplitude sine at the fastest rate (340 Hz) moves by at most
+    // 0.00891 per sample. Allow for overlap and anti-alias filter motion.
+    let step = zip(y, y.dropFirst()).map { abs($0 - $1) }.max()!
+    #expect(step < 0.02)
+    #expect(rms(y.suffix(24_000)) > 0.08)
+}
+
 @Test func effectStateIsIndependentOfBufferSize() throws {
     let x = sine(295.6, seconds: 0.75)
     let p = VLParams(pitch: 3, tone: -0.4, robot: 0.6, radio: 0.3, reverb: 0.8,
-                     echo: 0.65, drive: 0.2, mix: 0.85, gain: 1.2, gate: 0.3)
+                     echo: 0.65, drive: 0.2, mix: 0.85, gain: 1.2, gate: 0.3,
+                     formant: -1.8, nasal: 0.44, breath: 0.32, growl: 0.31, wobble: 0.7)
     let single = try render(x, p, block: x.count)
     let streamed = try render(x, p, block: 127)
     #expect(single == streamed)
@@ -151,4 +172,87 @@ func shiftedPitchAndLevel(rate: Int) throws {
     p.gain = 1
     vl_process(dsp, nil, &output, 48_000, p)
     #expect(output.allSatisfy { $0 == 0 })
+}
+
+private func component(_ x: ArraySlice<Float>, at hz: Double) -> Double {
+    var real = 0.0, imaginary = 0.0
+    for (i, sample) in x.enumerated() {
+        let w = 2 * Double.pi * Double(i) * hz / 48_000
+        real += cos(w) * Double(sample)
+        imaginary += sin(w) * Double(sample)
+    }
+    return 2 * hypot(real, imaginary) / Double(x.count)
+}
+
+@Test func formantsMoveWithoutTransposingTheSource() throws {
+    // An artificial vowel with a 100 Hz fundamental and three resonances.
+    var vowel = [Float](repeating: 0, count: 12_000)
+    for harmonic in 1...44 {
+        let hz = Double(harmonic) * 100
+        func peak(_ frequency: Double) -> Double {
+            let d = (hz - frequency) / 90
+            return 1 / sqrt(1 + d * d)
+        }
+        let shape = 0.017 + peak(600) + 0.57 * peak(1600) + 0.28 * peak(2600)
+        let gain = 0.04 * shape * pow(Double(harmonic), -0.08)
+        for i in vowel.indices {
+            let phase = 2 * Double.pi * Double(i) * hz / 48_000
+            vowel[i] += Float(gain * sin(phase + Double(harmonic * harmonic)))
+        }
+    }
+    var p = neutral
+    p.formant = -6
+    let down = try render(vowel, p).suffix(4800)
+    p.formant = 6
+    let up = try render(vowel, p).suffix(4800)
+    #expect(component(down, at: 500) > component(up, at: 500) * 1.6)
+    #expect(component(up, at: 900) > component(down, at: 900) * 1.2)
+
+    for rate in [8000, 44_100, 48_000, 96_000] {
+        let x = sine(220, rate: rate, seconds: 0.75)
+        for shift: Float in [-6, 6] {
+            p.formant = shift
+            let steady = try render(x, p, rate: rate).suffix(rate / 2)
+            let count = zip(steady, steady.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
+            #expect(abs(count - 110) <= 1)
+        }
+    }
+}
+
+@Test func nasalNotchAndGravelOctave() throws {
+    var p = neutral
+    p.nasal = 1
+    let notch = try render(sine(750, seconds: 0.2), p).suffix(4800)
+    let peak = try render(sine(1260, seconds: 0.2), p).suffix(4800)
+    #expect(rms(peak) > 2 * rms(notch))
+
+    p.nasal = 0
+    p.growl = 1
+    let octave = try render(sine(180, seconds: 0.25), p).suffix(4800)
+    #expect(component(octave, at: 90) > 0.06)
+    #expect(component(octave, at: 180) > 0.1)
+}
+
+@Test func airNeedsAnExcitationAndWobbleAnimatesNeutralPitch() throws {
+    var p = neutral
+    p.breath = 1
+    let silence = Array(repeating: Float(0), count: 12_000)
+    let phrase = sine(220, seconds: 0.5)
+    let air = try render(silence + phrase + silence, p)
+    #expect(air.prefix(silence.count).allSatisfy { $0 == 0 })
+    #expect(rms(air.suffix(2400)) < 0.00001)
+    #expect(air[12_000..<36_000].map { abs($0) }.max()! > 0.21)
+
+    p.breath = 0
+    p.wobble = 1
+    let animated = try render(phrase, p)
+    let windows = stride(from: 4800, through: 19_200, by: 2400).map { offset in
+        animated[offset..<(offset + 2400)]
+    }
+    let counts = windows.map { slice in
+        zip(slice, slice.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
+    }
+    #expect(counts.max()! > counts.min()!)
+    #expect(animated.prefix(480).allSatisfy { $0 == 0 })
+    #expect(rms(animated.suffix(4800)) > 0.08)
 }

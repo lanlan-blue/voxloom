@@ -13,7 +13,7 @@ struct VoxLoomApp: App {
                 .onDisappear { studio.close() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in studio.close() }
         }
-        .defaultSize(width: 1080, height: 748)
+        .defaultSize(width: 1110, height: 775)
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .commands {
@@ -23,7 +23,7 @@ struct VoxLoomApp: App {
             }
             CommandMenu("音色") {
                 ForEach(0..<9) { i in
-                    Button(Voice.bank[i].name) { studio.select(Voice.bank[i]) }
+                    Button(Voice.featured[i].name) { studio.select(Voice.featured[i]) }
                         .keyboardShortcut(KeyEquivalent(Character(String(i + 1))))
                         .disabled(studio.panel != nil)
                 }
@@ -54,7 +54,10 @@ struct MainView: View {
                     case .files: FileStudio()
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                Inspector().frame(width: 337)
+                GeometryReader { area in
+                    Inspector(availableHeight: area.size.height)
+                        .frame(width: area.size.width, height: area.size.height)
+                }.frame(width: 337)
             }.padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 21)
             Transport()
         }
@@ -69,6 +72,7 @@ struct MainView: View {
                 case .routing: Routing()
                 case .save: PresetEditor()
                 case .shortcuts: Shortcuts()
+                case .match: MatchSheet()
                 }
             }.environmentObject(s).tint(Color.violet).preferredColorScheme(.light)
         }

@@ -53,22 +53,24 @@ enum Resources {
         return FileManager.default.fileExists(atPath: path.path) ? path : nil
     }
 
-    static let portraits: [NSImage] = {
-        guard let url = url("Portraits", ext: "png"), let atlas = NSImage(contentsOf: url),
-              let pic = atlas.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
+    static let portraits: [NSImage?] = ["Portraits", "Toons", "Actors"].flatMap { name -> [NSImage?] in
+        guard let url = url(name, ext: "png"), let atlas = NSImage(contentsOf: url),
+              let pic = atlas.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return Array(repeating: nil, count: 12)
+        }
         let w = pic.width/4, h = pic.height/3
-        return (0..<12).compactMap { i in
+        return (0..<12).map { i in
             let rect = CGRect(x: i%4*w+1, y: i/4*h+1, width: w-2, height: h-2)
             return pic.cropping(to: rect).map { NSImage(cgImage: $0, size: .zero) }
         }
-    }()
+    }
 }
 
 struct Portrait: View {
     let index: Int
     var body: some View {
-        if Resources.portraits.indices.contains(index) {
-            Image(nsImage: Resources.portraits[index]).resizable().scaledToFill()
+        if Resources.portraits.indices.contains(index), let picture = Resources.portraits[index] {
+            Image(nsImage: picture).resizable().scaledToFill()
         } else {
             Color.violet.overlay { Image(systemName: "waveform").font(.title).foregroundStyle(.white) }
         }
@@ -150,7 +152,17 @@ struct VoiceTile: View {
             }.accessibilityLabel(item.name).accessibilityValue(selected ? "已选中" : "")
             VStack {
                 HStack {
-                    if selected {
+                    if hover && !s.active && !s.pending {
+                        let playing = selected && s.playback == .demo
+                        Button {
+                            if !selected { s.select(item) }
+                            s.preview(.demo)
+                        } label: {
+                            Image(systemName: playing ? "stop.fill" : "play.fill").face(12, .bold)
+                                .frame(width: 28, height: 28).background(Color.violet, in: Circle())
+                                .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                        }.help(playing ? "停止试听" : "试听「\(item.name)」")
+                    } else if selected {
                         Image(systemName: "checkmark").face(11, .heavy).frame(width: 23, height: 23)
                             .background(Color.violet, in: Circle()).overlay(Circle().stroke(.white, lineWidth: 1.5))
                     }
@@ -167,6 +179,9 @@ struct VoiceTile: View {
         .foregroundColor(.white)
         .onHover { over in withAnimation(.easeOut(duration: 0.16)) { hover = over } }
         .contextMenu {
+            if let url = item.performance.reference {
+                Button("打开网络参考…") { NSWorkspace.shared.open(url) }
+            }
             Button(favorite ? "取消收藏" : "收藏音色") { s.toggleFavorite(item) }
             if s.custom.contains(item) { Button("删除此音色", role: .destructive) { deleting = true } }
         }
@@ -178,47 +193,92 @@ struct VoiceTile: View {
 
 struct Library: View {
     @EnvironmentObject private var s: Studio
+    @FocusState private var editing: Bool
+
     var body: some View {
-        VStack(spacing: 15) {
-            HStack(alignment: .center, spacing: 10) {
+        let pool = s.listed
+        let size = Studio.pageSize
+        let total = max(1, (pool.count + size - 1) / size)
+        let page = min(total - 1, s.page)
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
                 Text("音色库").face(24, .bold)
-                Text("\(s.listed.count)").face(13, .bold).foregroundColor(.soft)
+                Text("\(pool.count)").face(13, .bold).foregroundColor(.soft)
                     .padding(.horizontal, 8).padding(.vertical, 3).tile(Color(0xeaeaf0), 7)
                 Spacer()
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").face(13, .semibold).foregroundColor(.soft)
+                    TextField("搜角色、拼音或风格", text: $s.search)
+                        .textFieldStyle(.plain).face(13).focused($editing)
+                        .onExitCommand { s.search = ""; editing = false }
+                    if !s.search.isEmpty {
+                        Button { s.search = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundColor(.soft)
+                        }.help("清除搜索")
+                    }
+                }.padding(.horizontal, 11).frame(maxWidth: 206, minHeight: 33).tile(.white, 11)
+                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(editing ? Color.lavender : Color.stroke))
+                Button {
+                    s.stopPlayback()
+                    s.panel = .match
+                } label: {
+                    Label(s.adjustment == 0 ? "参考调音" : "适配已开", systemImage: "waveform.badge.plus")
+                        .face(13, .semibold).foregroundColor(.violet)
+                        .padding(.horizontal, 12).frame(height: 33).tile(Color(0xece7ff), 11)
+                }.help("从参考音频估算音高与音色参数")
+            }.padding(.horizontal, 5)
+            HStack(spacing: 3) {
                 ForEach(Filter.allCases, id: \.self) { filter in
                     Button { s.filter = filter } label: {
-                        Text(filter.rawValue).face(13, .semibold)
-                            .padding(.horizontal, 11).frame(height: 29)
+                        Text(filter.rawValue).face(13, .semibold).lineLimit(1)
+                            .padding(.horizontal, 10).frame(height: 28)
                             .foregroundColor(s.filter == filter ? .violet : .soft)
-                            .tile(s.filter == filter ? Color(0xe9e4ff) : .clear, 9)
+                            .tile(s.filter == filter ? Color(0xe6e0ff) : .clear, 9)
                     }
                 }
-                Rectangle().fill(Color.stroke).frame(width: 1, height: 17)
+                Spacer(minLength: 0)
                 Button {
-                    if let next = s.listed.filter({ $0 != s.voice }).randomElement() { s.select(next) }
+                    if let next = pool.filter({ $0 != s.voice }).randomElement() { s.select(next) }
                 } label: {
-                    Image(systemName: "shuffle").face(16, .semibold).frame(width: 28, height: 28)
-                }.help("随机切换").disabled(s.listed.count < 2)
+                    Image(systemName: "shuffle").face(15, .semibold).frame(width: 26, height: 28)
+                }.help("随机切换").disabled(pool.count < 2)
+                Rectangle().fill(Color.stroke).frame(width: 1, height: 17).padding(.horizontal, 5)
+                Button { s.page = max(page - 1, 0) } label: { arrow("left", page > 0) }
+                    .disabled(page == 0).help("上一页").keyboardShortcut("[")
+                Text("\(page + 1) / \(total)").face(12, .bold).monospacedDigit()
+                    .foregroundStyle(Color.soft).frame(minWidth: 38)
+                Button { s.page = min(page + 1, total - 1) } label: { arrow("right", page < total - 1) }
+                    .disabled(page + 1 == total).help("下一页").keyboardShortcut("]")
             }.padding(.horizontal, 5)
             GeometryReader { geo in
-                let width = (geo.size.width - 10 - 3 * 16) / 4
-                let height = max(112, (geo.size.height - 10 - 2 * 16) / 3)
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 16), count: 4), spacing: 16) {
-                        ForEach(s.listed) { item in
-                            VoiceTile(item: item).frame(width: width, height: min(width * 1.13, height))
+                let width = (geo.size.width - 10 - 3 * 14) / 4
+                let height = (geo.size.height - 10 - 2 * 14) / 3
+                if pool.isEmpty {
+                    if !s.search.isEmpty {
+                        ContentUnavailableView {
+                            Label("当前分类中没有匹配音色", systemImage: "magnifyingglass")
+                        } actions: {
+                            Button("查看全部音色") { s.search = ""; s.filter = .all }.foregroundColor(.violet)
                         }
-                    }.padding(5)
-                }.scrollIndicators(.never)
-                .id(s.filter)
-                .overlay {
-                    if s.listed.isEmpty {
+                    } else {
                         ContentUnavailableView(s.filter == .liked ? "还没有收藏" : "还没有自定义音色",
                             systemImage: s.filter == .liked ? "heart" : "slider.horizontal.3",
                             description: Text(s.filter == .liked ? "把鼠标移到封面上，点爱心收藏。" : "在右边调好声音，点击「另存音色」。"))
                     }
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 14), count: 4), spacing: 14) {
+                        ForEach(pool.dropFirst(page * size).prefix(size)) { item in
+                            VoiceTile(item: item).frame(width: width, height: min(width * 1.25, height))
+                        }
+                    }.padding(5)
                 }
             }
-        }
+        }.onChange(of: total) { _, new in s.page = min(s.page, new - 1) }
+    }
+
+    func arrow(_ direction: String, _ active: Bool) -> some View {
+        Image(systemName: "chevron." + direction).face(12, .bold)
+            .frame(width: 26, height: 26).foregroundStyle(active ? Color.ink : Color.soft.opacity(0.38))
+            .tile(.white, 8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.stroke))
     }
 }

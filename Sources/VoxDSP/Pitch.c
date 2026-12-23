@@ -10,8 +10,11 @@ struct VLPitch {
     double rate;
     int started;
     int hop, fade, radius, stride, age;
-    float center, pitch, ratio, nextRatio, lag, oldLag, blend, ramp;
-    VLEqualizer low[2];
+    float center, pitch, ratio, oldRatio, nextRatio, lag, oldLag, blend, ramp;
+    float wobble, fast, slow, attack, sustain;
+    double phase;
+    VLEqualizer low[2], target[2];
+    int smoothing, rampLength;
     VLHistory history[2];
     float smooth, smoothRate;
     uint32_t cursor, mask;
@@ -19,15 +22,24 @@ struct VLPitch {
     float samples[];
 };
 
-void vl_pitch_prepare(VLPitch *s, float semitones) {
-    if (s->pitch == semitones) return;
+void vl_pitch_prepare(VLPitch *s, float semitones, float wobble) {
+    if (s->pitch == semitones && wobble == s->wobble) return;
     s->pitch = semitones;
+    s->wobble = wobble;
+    if (wobble == 0) s->fast = s->slow = 0;
     s->nextRatio = exp2f(semitones / 12.0f);
 
     // Roll off frequencies which would fold over when reading faster.
-    double edge = s->rate * 0.435 / fmax(1, s->nextRatio);
-    s->low[0] = vl_filter(VL_LowPass, edge, s->rate, 0.541196);
-    s->low[1] = vl_filter(VL_LowPass, edge, s->rate, 1.306563);
+    double fastest = exp2(fmin(12, semitones + 2.75 * wobble) / 12.0);
+    double edge = s->rate * 0.435 / fmax(1, fastest);
+    s->target[0] = vl_filter(VL_LowPass, edge, s->rate, 0.541196);
+    s->target[1] = vl_filter(VL_LowPass, edge, s->rate, 1.306563);
+    if (s->started) {
+        s->smoothing = s->rampLength;
+    } else {
+        s->low[0] = s->target[0];
+        s->low[1] = s->target[1];
+    }
 }
 
 VLPitch *vl_pitch_create(double rate) {
@@ -44,9 +56,12 @@ VLPitch *vl_pitch_create(double rate) {
     s->center = rate * 0.027;
     s->stride = (int)fmax(1, floor(rate / 11000));
     s->ramp = 1.0f / s->fade;
+    s->attack = vl_follow(0.009, rate);
+    s->sustain = vl_follow(0.091, rate);
     s->smoothRate = vl_follow(1.0 / (VL_TAU * 2700.0), rate);
+    s->rampLength = (int)lrint(rate * 0.002);
     s->pitch = -100;
-    vl_pitch_prepare(s, 0);
+    vl_pitch_prepare(s, 0, 0);
     return s;
 }
 
@@ -101,7 +116,37 @@ static float at(const VLPitch *s, float lag) {
     return b + 0.5f * t * (c - a + t * (2*a - 5*b + 4*c - d + t * (3*(b-c) + d-a)));
 }
 
+// Two slow contours and a lift at the start of a syllable. Set the speed
+// per grain; tying this to host callbacks would change the sound with device
+// buffer size. Crossfades still use the old head's instantaneous speed.
+static float grain_ratio(VLPitch *s) {
+    if (!s->wobble) return s->nextRatio;
+    double t = s->phase;
+    s->phase += s->hop / s->rate;
+    if (s->phase >= 10) s->phase -= 10;
+    float contour = 1.12f * sin(t * VL_TAU * 1.7)
+                    + 0.67f * sin(t * VL_TAU * 4.3 + 0.65);
+    float lift = (s->fast - s->slow) / (s->fast + s->slow + 0.004f);
+    float pitch = s->pitch + s->wobble * (contour + 0.93f * lift);
+    return exp2f(fminf(12, fmaxf(-12, pitch)) / 12);
+}
+
 float vl_pitch_tick(VLPitch *s, float sample) {
+    // Abrupt coefficient changes invalidate the transposed biquad histories
+    // and print a click into the delay line. Keep unity DC gain throughout
+    // a short ramp, even when a new preset interrupts a previous transition.
+    if (s->smoothing) {
+        float a = 1.f / s->smoothing--;
+        for (int i = 0; i < 2; ++i) {
+            VLEqualizer *f = &s->low[i];
+            const VLEqualizer g = s->target[i];
+            f->b0 += a * (g.b0 - f->b0);
+            f->b1 = 2.f * f->b0;
+            f->b2 = f->b0;
+            f->a1 += a * (g.a1 - f->a1);
+            f->a2 += a * (g.a2 - f->a2);
+        }
+    }
     float value = vl_filter_tick(s->low[0], &s->history[0], sample);
     value = vl_filter_tick(s->low[1], &s->history[1], value);
     s->samples[s->cursor] = value;
@@ -111,17 +156,23 @@ float vl_pitch_tick(VLPitch *s, float sample) {
     // Keep the history warm on bypass, but avoid adding latency or changing
     // the frequency response of a neutral voice.
     float result = sample;
-    if (s->nextRatio != 1 || s->blend > 0) {
+    int shifting = s->nextRatio != 1 || s->wobble > 0;
+    if (s->wobble > 0) {
+        s->fast += s->attack * (fabsf(sample) - s->fast);
+        s->slow += s->sustain * (fabsf(sample) - s->slow);
+    }
+    if (shifting || s->blend > 0) {
         if (s->blend == 0) {
             // Start a wet stream fully wet. Crossfade only when enabling
             // pitch during a running stream, where a dry path already exists.
             if (!s->started) s->blend = 1;
-            s->ratio = s->nextRatio;
+            s->ratio = s->oldRatio = grain_ratio(s);
             s->age = 0;
             s->lag = s->oldLag = s->center + 0.5f * s->hop * (s->ratio - 1);
         } else if (s->age >= s->hop) {
             s->oldLag = s->lag;
-            s->ratio = s->nextRatio;
+            s->oldRatio = s->ratio;
+            s->ratio = grain_ratio(s);
             // Even at +12 st the earliest old head has ~14 ms of history,
             // enough for the entire 6 ms overlap at double speed.
             int target = (int)lrintf(s->center + 0.5f * s->hop * (s->ratio - 1));
@@ -133,12 +184,12 @@ float vl_pitch_tick(VLPitch *s, float sample) {
             float x = at(s, s->oldLag);
             float t = s->age * s->ramp;
             y = x + (t * t * (3 - 2 * t)) * (y - x);
-            s->oldLag += 1 - s->ratio;
+            s->oldLag += 1 - s->oldRatio;
         }
         s->lag += 1 - s->ratio;
         s->age++;
-        s->blend = s->nextRatio == 1 ? fmaxf(0, s->blend - s->ramp)
-                                     : fminf(1, s->blend + s->ramp);
+        s->blend = !shifting ? fmaxf(0, s->blend - s->ramp)
+                             : fminf(1, s->blend + s->ramp);
         result += s->blend * (y - sample);
     }
     s->started = 1;

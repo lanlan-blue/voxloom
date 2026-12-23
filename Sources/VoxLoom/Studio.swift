@@ -12,8 +12,9 @@ enum SectionTab: String, CaseIterable {
     }
 }
 
-enum Filter: String, CaseIterable { case all = "全部", liked = "收藏", mine = "自定义" }
-enum Panel: String, Identifiable { case routing, shortcuts, save; var id: String { rawValue } }
+enum Filter: String, CaseIterable { case all = "全部", cartoon = "动漫", people = "人声", effects = "经典", liked = "收藏", mine = "自定义" }
+enum Panel: String, Identifiable { case routing, shortcuts, save, match; var id: String { rawValue } }
+enum Audition: String, CaseIterable { case line = "角色台词", compare = "同句对比", local = "我的音频" }
 enum Listen: Equatable { case demo, file(Bool), pad(Int) }
 
 struct Notice: Identifiable {
@@ -26,11 +27,29 @@ struct Notice: Identifiable {
 @MainActor
 final class Studio: ObservableObject {
     @Published var tab = SectionTab.voices
-    @Published var filter = Filter.all
+    @Published var filter = Filter.all { didSet { page = 0 } }
+    @Published var search = "" { didSet { page = 0 } }
+    @Published var page = 0
+    @Published var audition = Audition.line { didSet { if playback == .demo { stopPlayback() } } }
+    @Published var auditionFile: URL?
+    @Published var adjustment: Float = 0
+
+    static func correction(_ hz: Float) -> Float {
+        min(5, max(-5, (120 * log2(190 / hz)).rounded() / 10))
+    }
+    func preset(_ item: Voice) -> Patch {
+        var current = item.patch
+        if adjustment != 0, item.art >= 12, item.subtitle != "CUSTOM" {
+            let pitch = min(12, max(-12, current.pitch + adjustment))
+            current.formant = min(6, max(-6, current.formant - (pitch - current.pitch) * 0.5))
+            current.pitch = pitch
+        }
+        return current
+    }
     @Published var panel: Panel?
     @Published var notice: Notice?
-    @Published var voice = Voice.bank[1]
-    @Published var patch = Voice.bank[1].patch { didSet { changed() } }
+    @Published var voice = Voice.featured[0]
+    @Published var patch = Voice.featured[0].patch { didSet { changed() } }
     @Published var enabled = true { didSet { changed() } }
     @Published var gain: Float = 1 { didSet { changed() } }
     @Published var favorites = Set(UserDefaults.standard.stringArray(forKey: "likes") ?? []) {
@@ -54,6 +73,7 @@ final class Studio: ObservableObject {
     @Published var inputMeter: Float = 0
     @Published var outputMeter: Float = 0
     @Published var playback: Listen?
+    @Published var preparing = false
     @Published var progress: Double = 0
     @Published var file: URL?
     @Published var duration = 0.0
@@ -63,11 +83,21 @@ final class Studio: ObservableObject {
     @Published var monitorWarning = false
 
     var listed: [Voice] {
+        let pool: [Voice]
         switch filter {
-        case .all: return Voice.bank + custom
-        case .liked: return (Voice.bank + custom).filter { favorites.contains($0.id) }
-        case .mine: return custom
+        case .all: pool = Voice.featured + custom
+        case .cartoon: pool = Voice.bank.filter { (12..<24).contains($0.art) }
+        case .people: pool = Voice.bank.filter { $0.art >= 24 }
+        case .effects: pool = Array(Voice.bank.prefix(12))
+        case .liked: pool = (Voice.featured + custom).filter { favorites.contains($0.id) }
+        case .mine: pool = custom
         }
+        return search.isEmpty ? pool : pool.filter { $0.matches(search) }
+    }
+    static let pageSize = 12
+    func reveal(_ item: Voice) {
+        if !listed.contains(item) { search = ""; filter = .all }
+        page = (listed.firstIndex(of: item) ?? 0) / Studio.pageSize
     }
     var params: VLParams { patch.parameters(gain: gain, enabled: enabled) }
     var inputs: [SoundDevice] { devices.filter { $0.hasInput && !$0.isVirtual } }
@@ -111,14 +141,16 @@ final class Studio: ObservableObject {
 
     func select(_ next: Voice) {
         voice = next
-        enabled = true
-        patch = next.patch
+        patch = preset(next)
+        if !enabled { enabled = true }
+        reveal(next)
     }
 
     func save(_ title: String) {
         let next = voice.customized(String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(16)), patch: patch)
         custom.insert(next, at: 0)
         select(next)
+        search = ""
         filter = .mine
         tab = .voices
         panel = nil
@@ -236,6 +268,7 @@ final class Studio: ObservableObject {
         player?.stop()
         player = nil
         playback = nil
+        preparing = false
         progress = 0
         if !active { outputMeter = 0 }
     }
@@ -263,13 +296,16 @@ final class Studio: ObservableObject {
             return
         }
         playback = mode
+        preparing = true
         let request = sequence
-        let source = file
+        let source = mode == .demo ? (audition == .local ? auditionFile : nil) : file
+        let script = audition == .line ? voice.performance : Performance.comparison
         let settings = params
+        let basePitch = preset(voice).pitch
         let directory = scratch
         previewTask = Task {
             let work = Task.detached(priority: .userInitiated) {
-                try Self.previewData(mode, source: source, settings: settings, directory: directory)
+                try Self.previewData(mode, source: source, settings: settings, directory: directory, script: script, basePitch: basePitch)
             }
             do {
                 let data = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
@@ -277,6 +313,7 @@ final class Studio: ObservableObject {
                 let clip = try AVAudioPlayer(data: data)
                 clip.isMeteringEnabled = true
                 guard clip.play() else { throw CocoaError(.fileReadUnknown) }
+                preparing = false
                 player = clip
             } catch {
                 guard request == sequence else { return }
@@ -286,7 +323,9 @@ final class Studio: ObservableObject {
         }
     }
 
-    nonisolated private static func previewData(_ mode: Listen, source: URL?, settings: VLParams, directory: URL) throws -> Data {
+    nonisolated static func previewData(_ mode: Listen, source: URL?, settings: VLParams, directory: URL,
+                                        script: Performance, basePitch: Float) throws -> Data {
+        try Task.checkCancellation()
         var sourceURL: URL
         var config = settings
         let stem = directory.appendingPathComponent(UUID().uuidString)
@@ -299,16 +338,24 @@ final class Studio: ObservableObject {
         switch mode {
         case .pad(let index): return try Pad.sound(index, gain: config.gain)
         case .demo:
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-            process.arguments = ["-v", "Tingting", "-r", "188", "-o", demo.path,
-                                 "你好，这里是织声电台。猜猜看，我来自哪颗星球？"]
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else {
-                throw NSError(domain: "VoxLoom", code: 1, userInfo: [NSLocalizedDescriptionKey: "请先在系统的朗读设置中安装中文语音 Tingting，或在「文件变声」中试听自己的音频。"])
+            if let source { sourceURL = source; break }
+            let cached = directory.appendingPathComponent("line-\(script.line.hashValue).aiff")
+            if !FileManager.default.fileExists(atPath: cached.path) {
+                try synthesize(script, to: demo)
+                try Task.checkCancellation()
+                // Publish a complete AIFF. Concurrent previews can share the first result.
+                do { try FileManager.default.moveItem(at: demo, to: cached) }
+                catch { if !FileManager.default.fileExists(atPath: cached.path) { throw error } }
             }
-            sourceURL = demo
+            sourceURL = cached
+            // Only role lines compensate the system narrator. Keep the user's
+            // slider offset. Comparison, personal audio and live I/O stay literal.
+            if let hz = script.previewHz, settings.mix > 0,
+               let dry = try? VoiceMatch.analyze(target: cached, source: nil) {
+                let delta = min(5, max(-5, 12 * log2(hz / dry.referenceHz) - basePitch))
+                config.pitch = min(12, max(-12, config.pitch + delta))
+                config.formant = min(6, max(-6, config.formant - 0.28 * delta))
+            }
         case .file(let wet):
             guard let source else { throw CocoaError(.fileNoSuchFile) }
             sourceURL = source
@@ -317,6 +364,30 @@ final class Studio: ObservableObject {
         try Task.checkCancellation()
         try Offline.render(from: sourceURL, to: target, params: config, limit: 15)
         return try Data(contentsOf: target)
+    }
+
+    nonisolated private static func synthesize(_ script: Performance, to demo: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        process.arguments = ["-v", "Tingting",
+                             "-r", String(script.rate), "-o", demo.path, script.line]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw NSError(domain: "VoxLoom", code: 1, userInfo: [NSLocalizedDescriptionKey: "请先在系统的朗读设置中安装中文语音 Tingting，或在「文件变声」中试听自己的音频。"])
+        }
+    }
+
+    func useRecording(_ url: URL) {
+        auditionFile = url
+        audition = .local
+    }
+
+    func chooseAudition() {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.audio]
+        picker.message = "选择一段原声，用它逐个试听音色。最多播放前 15 秒。"
+        if picker.runModal() == .OK, let url = picker.url { useRecording(url) }
     }
 
     func chooseFile() {

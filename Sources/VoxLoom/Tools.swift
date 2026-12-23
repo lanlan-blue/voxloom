@@ -42,7 +42,7 @@ struct FileStudio: View {
                 Text("文件变声").face(24, .bold)
                 Spacer()
                 Menu {
-                    ForEach(Voice.bank + s.custom) { item in
+                    ForEach(Voice.featured + s.custom) { item in
                         Button(item.name) { s.select(item) }
                     }
                 } label: { Text("音色 · " + s.voice.name) }.fixedSize()

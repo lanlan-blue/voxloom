@@ -97,7 +97,11 @@ void vl_fifo_read(VLFifo *q, float *samples, UInt32 count) {
         float y = 0;
         for (int k = 0; k < TAPS; ++k) y += q->samples[(r + k) & q->mask] * filter[k];
         q->fade = fminf(1, q->fade + 1.f / 64);
-        samples[i] = y * q->fade;
+        // Sinc interpolation can overshoot even limited input samples.
+        // Round only the last 0.35 dB at the device boundary.
+        y *= q->fade;
+        float excess = fabsf(y) - 0.96f;
+        samples[i] = excess > 0 ? copysignf(0.96f + 0.04f * excess / (0.04f + excess), y) : y;
         q->fraction += step;
         unsigned consumed = (unsigned)q->fraction;
         q->fraction -= consumed;

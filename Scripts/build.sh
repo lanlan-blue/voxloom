@@ -24,7 +24,7 @@ xcrun strip -S -x "$binary"
 # Exercise the packaged virtual device before embedding its installer.
 ./Driver/build.sh
 ./Tests/Loopback/run.sh
-cp dist/VoxLoomCable.pkg Assets/Portraits.png LICENSE "$resources/"
+cp dist/VoxLoomCable.pkg Assets/Portraits.png Assets/Toons.png Assets/Actors.png LICENSE "$resources/"
 cp Assets/Info.plist "$app/Contents/Info.plist"
 for language in zh-Hans en; do
     strings="$resources/$language.lproj/InfoPlist.strings"

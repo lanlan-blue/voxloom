@@ -19,6 +19,11 @@ typedef struct {
     float mix;    // 0 = dry voice, 1 = processed voice
     float gain;   // master amplitude, [0, 2], 1 = unity, 0 = mute source + output
     float gate;   // 0 = disabled
+    float formant; // vocal tract shift, [-6, 6] semitones relative to pitched voice
+    float nasal;   // forward, pinched resonance
+    float breath;  // envelope-shaped air
+    float growl;   // gravel and subharmonic
+    float wobble;  // pitch animation
 } VLParams;
 
 // Allocate once, outside the render thread. Returns NULL on failure or
