@@ -72,7 +72,7 @@ struct Transport: View {
                 }
             }.opacity(s.active ? 1 : 0.5).disabled(!s.active || s.exporting).help(s.active ? "保存变声后的 WAV 录音" : "请先启动麦克风")
             Button { s.toggleLive() } label: {
-                Label(s.pending ? "正在启动" : (s.active ? "停止变声" : "启动变声"),
+                Label(s.pending ? "正在准备" : (s.active ? "停止变声" : (s.neural != nil ? "启动 AI 变声" : "启动变声")),
                       systemImage: s.active ? "stop.fill" : "mic.fill")
                     .face(16, .bold).foregroundStyle(.white)
                     .frame(width: 156, height: 48).tile(s.active ? .coral : .violet, 15)
@@ -173,7 +173,7 @@ struct Shortcuts: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("键盘快捷键").face(22, .bold)
-            Text("在织声窗口中使用").foregroundStyle(Color.soft)
+            Text("在织声窗口中使用，⌘ 1–3 对应熊二、奶龙、奶娃").foregroundStyle(Color.soft)
             ForEach([("启动或停止变声", "⌘ ↩"), ("熊二至蜡笔小新", "⌘ 1 – 9"),
                      ("音色库翻页", "⌘ [ / ]"), ("触发音效", "⌥ 1 – 6"), ("选择音频文件", "⌘ O"),
                      ("音频设置", "⌘ ,")], id: \.0) { item in

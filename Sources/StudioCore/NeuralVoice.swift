@@ -1,0 +1,162 @@
+import Foundation
+import CVoiceAI
+import CryptoKit
+
+public struct NeuralError: LocalizedError {
+    public let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+/// A local profile has no source audio, URL or file path attached.
+public struct NeuralVoice: Codable, Sendable, Equatable {
+    public let vector: [Float]
+    public let referenceHz: Float
+    public let source: String
+    public var valid: Bool {
+        guard vector.count == 256, referenceHz.isFinite else { return false }
+        let power = vector.reduce(Float(0)) { $0 + $1 * $1 }
+        return power > 0.0001 && power < 10000
+    }
+
+    public init(vector: [Float], referenceHz: Float, source: String) throws {
+        self.vector = vector
+        self.referenceHz = referenceHz
+        self.source = source
+        if !valid { throw NeuralError("音色特征损坏，请重新导入。") }
+    }
+
+    // MeanVC2 already transfers pitch and timbre. Only apply small residual
+    // corrections for the calibrated cartoon profiles; new imports start flat.
+    public var tuning: Patch {
+        switch source {
+        case "熊二 · 公开合成试听":
+            return Patch(pitch: 2.7, tone: -0.05, formant: -1.8, nasal: 0.22, growl: 0.065, wobble: 0.22)
+        case "奶龙 · 公开参考片段":
+            return Patch(pitch: 9.6, tone: -0.10, drive: 0.035, formant: -2.8, nasal: 0.22, growl: 0.1, wobble: 0.39)
+        case "奶娃 · 公开合成试听":
+            return Patch(pitch: 3.4, tone: -0.07, formant: -0.7, breath: 0.08, wobble: 0.08)
+        default: return Patch()
+        }
+    }
+}
+
+public struct NeuralFiles: Sendable {
+    public let runtime, models, directory: URL
+    public var encoder: URL { directory.appendingPathComponent("speaker.int8.onnx") }
+    private var profiles: URL { directory.appendingPathComponent("voices.json") }
+    public static let encoderAddress = URL(string: "https://huggingface.co/kiarina/MeanVC2-ONNX/resolve/2db97430c6e315a819daa30e255e14615205a3d1/speaker/speaker.int8.onnx")!
+    public static let encoderBytes = 387106790
+
+    public init(runtime: URL, models: URL, directory: URL) {
+        self.runtime = runtime
+        self.models = models
+        self.directory = directory
+    }
+
+    public static var current: NeuralFiles {
+        let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("VoxLoom/VoiceAI", isDirectory: true)
+        #if DEBUG
+        if Bundle.main.bundleURL.pathExtension != "app" {
+            let cache = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent(".build/ai", isDirectory: true)
+            return NeuralFiles(runtime: cache.appendingPathComponent("onnxruntime-osx-universal2-1.23.2/lib/libonnxruntime.1.23.2.dylib"),
+                               models: cache.appendingPathComponent("onnx"), directory: home)
+        }
+        #endif
+        let contents = Bundle.main.bundleURL.appendingPathComponent("Contents")
+        return NeuralFiles(runtime: contents.appendingPathComponent("Frameworks/libonnxruntime.dylib"),
+                           models: contents.appendingPathComponent("Resources/MeanVC2"), directory: home)
+    }
+
+    public func read() throws -> [String: NeuralVoice] {
+        guard FileManager.default.fileExists(atPath: profiles.path) else { return [:] }
+        let result = try JSONDecoder().decode([String: NeuralVoice].self, from: Data(contentsOf: profiles))
+        if !result.values.allSatisfy(\.valid) { throw NeuralError("已存音色损坏，请检查 voices.json。") }
+        return result
+    }
+
+    private func prepare() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+    }
+
+    public func write(_ voices: [String: NeuralVoice]) throws {
+        try prepare()
+        guard voices.values.allSatisfy(\.valid) else { throw NeuralError("无法保存损坏的音色。") }
+        try JSONEncoder().encode(voices).write(to: profiles, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: profiles.path)
+    }
+
+    public var hasEncoder: Bool {
+        (try? encoder.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Self.encoderBytes
+    }
+
+    private func verify(_ url: URL) throws {
+        let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard bytes.count == Self.encoderBytes,
+              SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() ==
+              "ccd31b45eb2162937b94921d6e64fdd2cf5bf77193ad6f738e85f06a914a95ca"
+        else { throw NeuralError("声线提取模型校验失败，请重新下载。") }
+    }
+
+    public func installEncoder(from url: URL) throws {
+        try prepare()
+        try verify(url)
+        try Task.checkCancellation()
+        let stage = directory.appendingPathComponent(".speaker-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: stage) }
+        try FileManager.default.copyItem(at: url, to: stage)
+        if rename(stage.path, encoder.path) != 0 { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    public func downloadEncoder() async throws {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (tmp, response) = try await session.download(from: Self.encoderAddress)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw NeuralError("无法下载声线提取模型。") }
+        try installEncoder(from: tmp)
+    }
+
+    /// Decode locally and use only the first eight seconds. This model is not
+    /// present in a microphone session, only while registering a reference.
+    public func register(audio: URL, label: String = "本机录音") throws -> NeuralVoice {
+        let hz = try VoiceMatch.registrationPitch(audio)
+        let x = try VoiceMatch.decode(audio, label: "参考音频", rate: 16000, seconds: 8, highpass: false)
+        guard x.count >= 32000 else { throw NeuralError("至少需要 2 秒清晰说话声，推荐 5–8 秒。") }
+        try verify(encoder)
+        try Task.checkCancellation()
+        var values = [Float](repeating: 0, count: 256)
+        var error = [CChar](repeating: 0, count: 512)
+        guard vlai_embed(runtime.path, encoder.path, x, Int32(x.count), &values, &error) != 0
+        else { throw NeuralError(String(cString: error)) }
+        return try NeuralVoice(vector: values, referenceHz: hz, source: label)
+    }
+}
+
+/// One consumer per stream. All mutable neural context stays on its worker.
+public final class NeuralEngine {
+    private let native: OpaquePointer
+    public let blockFrames: Int
+    public var delayFrames: Int { Int(vlai_delay(native)) }
+
+    public init(voice: NeuralVoice, rate: Double, files: NeuralFiles = .current) throws {
+        guard voice.valid, (8000...192000).contains(rate) else { throw NeuralError("音色或设备采样率无效。") }
+        blockFrames = Int((rate*0.04).rounded())
+        var error = [CChar](repeating: 0, count: 512)
+        guard let ptr = vlai_open(files.runtime.path, files.models.path, Int32(blockFrames), voice.vector, &error)
+        else { throw NeuralError(String(cString: error)) }
+        native = ptr
+    }
+
+    deinit { vlai_close(native) }
+
+    public func process(_ input: [Float]) throws -> [Float] {
+        guard input.count == blockFrames else { throw NeuralError("麦克风采样率发生变化，请重新启动变声。") }
+        var output = [Float](repeating: 0, count: blockFrames)
+        var error = [CChar](repeating: 0, count: 512)
+        guard vlai_process(native, input, &output, &error) != 0 else { throw NeuralError(String(cString: error)) }
+        return output
+    }
+}

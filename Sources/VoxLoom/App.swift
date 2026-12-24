@@ -73,6 +73,7 @@ struct MainView: View {
                 case .save: PresetEditor()
                 case .shortcuts: Shortcuts()
                 case .match: MatchSheet()
+                case .neural: NeuralSheet()
                 }
             }.environmentObject(s).tint(Color.violet).preferredColorScheme(.light)
         }

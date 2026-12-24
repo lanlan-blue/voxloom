@@ -96,18 +96,19 @@ public enum VoiceMatch {
         }
     }
 
-    private static func decode(_ url: URL, label: String) throws -> [Float] {
+    static func decode(_ url: URL, label: String, rate: Int = sampleRate, seconds: Int = 15,
+                       highpass: Bool = true) throws -> [Float] {
         let failure = MatchFailure(message: "无法读取\(label)，请使用本机可播放的 WAV、M4A、MP3 或 AIFF 文件。")
         guard let source = Source(url: url),
-              let format = AVAudioFormat(standardFormatWithSampleRate: Double(sampleRate), channels: 1),
+              let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1),
               let converter = AVAudioConverter(from: source.file.processingFormat, to: format),
-              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleRate)),
+              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate)),
               let data = output.floatChannelData?[0] else { throw failure }
         converter.downmix = true
         var samples: [Float] = []
         // A one-pole high-pass removes DC and reduces rumble before pitch estimation.
         var previous: Float = 0, filtered: Float = 0
-        for _ in 0..<15 {
+        for _ in 0..<seconds {
             try Task.checkCancellation()
             let status = converter.convert(to: output, error: nil) { count, state in
                 source.read(count, state)
@@ -119,15 +120,19 @@ public enum VoiceMatch {
                 let x = clamp(data[i], -4, 4)
                 filtered = x - previous + 0.978 * filtered
                 previous = x
-                samples.append(filtered)
+                samples.append(highpass ? filtered : x)
             }
         }
         return samples
     }
 
-    private static func profile(of url: URL, label: String) throws -> Profile {
+    static func registrationPitch(_ url: URL) throws -> Float {
+        try profile(of: url, label: "参考音频", seconds: 8).pitch
+    }
+
+    private static func profile(of url: URL, label: String, seconds: Int = 15) throws -> Profile {
         try Task.checkCancellation()
-        let samples = try decode(url, label: label)
+        let samples = try decode(url, label: label, seconds: seconds)
         let noSpeech = MatchFailure(message: "\(label)中没有足够清晰的有声片段。请截取 3–10 秒单人说话，避开配乐、长静音和环境噪声。")
         guard samples.count >= sampleRate / 4 else { throw noSpeech }
         let frames = stride(from: 0, through: samples.count - window, by: hop)

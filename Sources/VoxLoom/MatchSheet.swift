@@ -24,7 +24,7 @@ struct MatchSheet: View {
             }.pickerStyle(.segmented).labelsHidden().disabled(job != nil)
                 .onChange(of: personalize) { reset() }
             Text(personalize
-                 ? "选一段自己的正常说话声。织声会根据你的音高，为动漫和人声预设调整升降调幅度。本次打开应用期间有效。"
+                 ? "选一段自己的正常说话声。织声会根据你的音高，为普通动漫和人声预设调整升降调幅度，AI 声线不受影响。本次打开应用期间有效。"
                  : "选择喜欢的声音，估算音高、共振峰、明亮度、鼻音和气声。可加一段自己的原声作比较，留空时按 165 Hz 估算。")
                 .face(13).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
             if !personalize { fileSlot("参考录音", "waveform", $target) }

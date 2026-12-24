@@ -9,6 +9,7 @@ app="$work/VoxLoom.app"
 resources="$app/Contents/Resources"
 binary="$app/Contents/MacOS/VoxLoom"
 mkdir -p "$app/Contents/MacOS" "$resources/zh-Hans.lproj" "$resources/en.lproj"
+./Scripts/prepare-ai.sh --bundle "$app/Contents"
 
 # Separate native SwiftPM builds also work with just Command Line Tools.
 slices=()
@@ -45,6 +46,7 @@ codesign --verify --strict --all-architectures --verbose "$app"
 ditto -c -k --norsrc --keepParent "$app" "$work/VoxLoom-macOS.zip"
 ditto -x -k "$work/VoxLoom-macOS.zip" "$work/unpacked"
 codesign --verify --strict --all-architectures "$work/unpacked/VoxLoom.app"
+codesign --verify --strict --all-architectures "$work/unpacked/VoxLoom.app/Contents/Frameworks/libonnxruntime.dylib"
 
 # Swap in the verified build only after every step has succeeded.
 if [[ -e dist/VoxLoom.app ]]; then mv dist/VoxLoom.app "$work/old.app"; fi

@@ -9,6 +9,7 @@ public enum AudioError: LocalizedError {
     case deviceChanged(String)
     case notRunning
     case recordingActive
+    case processor(String)
     case system(String, OSStatus)
 
     public var errorDescription: String? {
@@ -23,6 +24,8 @@ public enum AudioError: LocalizedError {
             return "请先启动麦克风。"
         case .recordingActive:
             return "请先结束录音再切换音频设备。"
+        case let .processor(message):
+            return "AI 变声异常。\(message)"
         case let .system(context, status):
             return "\(context)（Core Audio \(status)）"
         }
@@ -36,12 +39,13 @@ public final class LiveAudio {
     private var stream: OpaquePointer?
     private var active: [SoundDevice] = []
     private var recording = false
+    private var worker: ProcessorWorker?
 
     public init() {}
     deinit { stop() }
 
     public func start(input: SoundDevice, output: SoundDevice?,
-                      monitor: SoundDevice?, params: VLParams) throws {
+                      monitor: SoundDevice?, params: VLParams, processor: LiveProcessor? = nil) throws {
         try lock.withLock {
             guard !recording else { throw AudioError.recordingActive }
             try Self.validate(input: input, output: output, monitor: monitor)
@@ -52,13 +56,20 @@ public final class LiveAudio {
                                                  monitor?.sampleRate ?? 0, params) else {
                 throw AudioError.invalidRate
             }
-            let status = vl_stream_start(pending, input.id, output?.id ?? 0, monitor?.id ?? 0)
-            guard status == noErr else {
+            do {
+                let task = try processor.map { try ProcessorWorker(stream: pending, processor: $0) }
+                let status = vl_stream_start(pending, input.id, output?.id ?? 0, monitor?.id ?? 0)
+                guard status == noErr else {
+                    throw AudioError.system("启动失败，请检查麦克风权限和设备状态", status)
+                }
+                stream = pending
+                active = route
+                worker = task
+                task?.start()
+            } catch {
                 vl_stream_destroy(pending)
-                throw AudioError.system("启动失败，请检查麦克风权限和设备状态", status)
+                throw error
             }
-            stream = pending
-            active = route
         }
     }
 
@@ -83,7 +94,15 @@ public final class LiveAudio {
         lock.withLock { close() }
     }
 
+    /// Capture to converted output, excluding DSP, the endpoint FIFOs and
+    /// any internal model lookahead. Returns zero before the first reply.
+    public var processorLatency: TimeInterval {
+        lock.withLock { worker?.latency ?? 0 }
+    }
+
     private func close() {
+        worker?.cancel()
+        worker = nil
         if let stream { vl_stream_destroy(stream) }
         stream = nil
         active = []
@@ -115,6 +134,7 @@ public final class LiveAudio {
     public func checkHealth() throws {
         try lock.withLock {
             guard let stream else { return }
+            try worker?.checkHealth()
             let status = vl_stream_health(stream)
             guard status == noErr else { throw AudioError.system("音频流或录音异常", status) }
             try Self.verify(active)

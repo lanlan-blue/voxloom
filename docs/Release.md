@@ -1,15 +1,12 @@
-**macOS 14+ · Apple Silicon 和 Intel · 中文界面**
+**织声 3.0 · 本机实时 AI 变声 · macOS 14 及以上 · Apple Silicon 与 Intel**
 
-下载 **VoxLoom-macOS.zip**，解压后打开 VoxLoom。先选一个角色点「试听」，不需要开麦。
+下载 **VoxLoom-macOS.zip**，解压后打开应用。36 个普通预设可直接试听。公开包内置 MeanVC2 转换模型，角色声线需要在自己的 Mac 上绑定。演示机的角色音色特征和参考录音未随包分发。
 
-- 36 个内置音色。首页有熊二、奶龙、奶娃、奶蛙等 12 个动漫拟声，另有 12 个人声和 12 个经典音色（含原声）。可搜索拼音、收藏、翻页。
-- 新增共振峰、鼻音、气声、低吼和语调起伏。音高与共振峰精细到 0.1 半音。旧版自定义预设可继续使用。
-- 支持本机角色台词、同句对比和自己的录音试听。「参考调音」可以从录音估算五项参数，也能根据自己的音高适配角色。
-- [角色样音参考](https://github.com/lanlan-blue/voxloom/blob/main/docs/VoiceReferences.md)仅供对照。织声用本机 DSP 模拟风格，不包含原片声轨、第三方样音和克隆模型。
-- 平滑快速切换音色时的音高过渡，限制虚拟声卡重采样后的峰值。
-- 支持实时变声、独立耳返、WAV 录音和音频文件转换。
-- 在「音频设置」中可以安装 **VoxLoom Cable**。应用已内置安装器，只有单独使用驱动时才需要另下 PKG。
+1. 选一个角色，点「AI 变声」，导入你有权使用的单人说话声，推荐 5–8 秒。首次绑定需另外下载约 387 MB 的提取模型，或从本地文件安装。
+2. 看到绿色 AI 标记后，戴上耳机，选择麦克风和耳返或虚拟声卡，点「启动 AI 变声」。音频在本机处理。试听、文件变声和 WAV 录音也支持 AI。
+3. 应用窗口在前台时，可用 ⌘1、⌘2、⌘3 切换已绑定的熊二、奶龙和奶娃。切换有短暂静音，跨普通模式和 AI 模式请先停麦。AI 模式里的后期开关不关闭 AI。
+4. 需要将声音送进通话软件时，在「音频设置」安装 **VoxLoom Cable**，重启后在两边选同一张虚拟声卡。ZIP 内含安装器，无需重复下载 PKG。
 
-**已知限制**　应用和驱动采用临时签名，安装包未签名，均未经 Apple 公证。若系统阻止打开，可按[项目说明](https://github.com/lanlan-blue/voxloom#从源码构建)从源码构建。驱动安装需要管理员授权并重启 Mac，安装前请先保存工作。发布测试通过模拟宿主验证了包内驱动，真实通话环境仍需在目标设备上检查。
+**已知限制**　模拟麦克风至虚拟声卡约 430–440 毫秒，移调另加约 27 毫秒。硬件、负载和通话软件会影响实际表现。应用和驱动采用临时签名，PKG 未签名，均未经 Apple 公证。安装驱动需管理员授权并重启。若系统阻止打开，可[从源码构建](https://github.com/lanlan-blue/voxloom#从源码构建)。
 
-[使用与卸载说明](https://github.com/lanlan-blue/voxloom/blob/main/Driver/README.md)
+[AI 操作和实测](https://github.com/lanlan-blue/voxloom/blob/v3.0.0/docs/AI.md) · [模型与许可](https://github.com/lanlan-blue/voxloom/blob/v3.0.0/NOTICE) · [声卡安装与卸载](https://github.com/lanlan-blue/voxloom/blob/v3.0.0/Driver/README.md)

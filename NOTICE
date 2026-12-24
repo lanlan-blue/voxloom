@@ -1,0 +1,41 @@
+VoxLoom third-party software and models
+
+The project MIT license covers VoxLoom's original code. The components
+below retain their own licenses. The application includes these notices
+and the ThirdParty directory under Contents/Resources.
+
+Microsoft ONNX Runtime 1.23.2
+-----------------------------
+Source and Mac Universal 2 release
+https://github.com/microsoft/onnxruntime/releases/tag/v1.23.2
+Copyright (c) Microsoft Corporation
+
+The C and C++ API headers under Sources/CVoiceAI/vendor and the dynamic
+library are from the official distribution. VoxLoom copies the library
+as libonnxruntime.dylib and signs it as part of the application bundle.
+See ThirdParty/ONNXRuntime/LICENSE (MIT) and ThirdPartyNotices.txt.
+
+MeanVC2 streaming voice conversion
+----------------------------------
+MeanVC2 by Guobin Ma and collaborators, ASLP at Northwestern Polytechnical
+University. Paper https://arxiv.org/abs/2606.09050
+https://github.com/ASLP-lab/MeanVC2
+https://github.com/kiarina/meanvc2_onnx/tree/2285344b29d23a1a76d8032a12fe38f5dbe21de4
+
+VoxLoom adapts the streaming inference loop to its native audio engine.
+kiarina's host implementation is licensed under Apache 2.0. Attribution is
+preserved in ThirdParty/MeanVC2/HostLoop-NOTICE.
+
+The app bundles five Apache 2.0 conversion graphs from kiarina's export
+without further changes. They are fbank.onnx, asr.int8.onnx, gtm.onnx,
+dit.int8.onnx and vocos.int8.onnx.
+https://huggingface.co/kiarina/MeanVC2-ONNX/tree/2db97430c6e315a819daa30e255e14615205a3d1
+
+The separate, optional Microsoft UniSpeech speaker encoder uses CC BY-SA
+3.0 and is excluded from the app bundle. Its attribution and license are
+included for people who obtain it separately to register reference voices.
+No character recordings or personal voice profiles are bundled.
+
+For model provenance and license texts see ThirdParty/MeanVC2/NOTICE
+and ThirdParty/MeanVC2/licenses. The upstream authors do not endorse this
+application.

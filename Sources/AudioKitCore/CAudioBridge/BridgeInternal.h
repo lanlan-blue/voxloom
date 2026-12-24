@@ -23,6 +23,7 @@ typedef struct {
 struct VLStream {
     VLEndpoint source, sinks[VL_SINKS];
     VLProcessor *dsp;
+    VLPort *port;
     float processed[VL_MAX_BLOCK];
 
     // Each thread owns one slot and swaps with the atomic middle slot.
@@ -36,6 +37,7 @@ struct VLStream {
     _Atomic OSStatus recordError;
 };
 
+void vl_port_exchange(VLPort *port, const float *input, float *output, UInt32 frames, bool muted);
 void vl_stop_devices(VLStream *stream);
 
 #endif

@@ -135,6 +135,11 @@ struct VoiceTile: View {
                         ], startPoint: .top, endPoint: .bottom)
                         HStack(spacing: 4) {
                             Text(item.name).lineLimit(1).face(15, .bold)
+                            if s.ai(for: item) != nil {
+                                Text("AI").face(10, .heavy).tracking(0.6).foregroundColor(Color(0x153638))
+                                    .padding(.horizontal, 5).frame(height: 16).tile(.mintGlow, 5)
+                                    .accessibilityLabel("已启用 AI")
+                            }
                             Spacer(minLength: 0)
                             if selected {
                                 Image(systemName: "waveform").face(14, .bold)
@@ -220,12 +225,20 @@ struct Library: View {
                     .overlay(RoundedRectangle(cornerRadius: 11).stroke(editing ? Color.lavender : Color.stroke))
                 Button {
                     s.stopPlayback()
+                    s.panel = .neural
+                } label: {
+                    Label("AI 变声", systemImage: "sparkles")
+                        .face(13, .semibold).foregroundColor(.white)
+                        .padding(.horizontal, 12).frame(height: 33).tile(Color.violet, 11)
+                }.disabled(s.active || s.pending).help("为当前角色导入或管理 AI 声线")
+                Button {
+                    s.stopPlayback()
                     s.panel = .match
                 } label: {
                     Label(s.adjustment == 0 ? "参考调音" : "适配已开", systemImage: "waveform.badge.plus")
                         .face(13, .semibold).foregroundColor(.violet)
                         .padding(.horizontal, 12).frame(height: 33).tile(Color(0xece7ff), 11)
-                }.help("从参考音频估算音高与音色参数")
+                }.disabled(s.pending || s.active).help("从参考音频估算调音台参数，不替换 AI 声线")
             }.padding(.horizontal, 5)
             HStack(spacing: 3) {
                 ForEach(Filter.allCases, id: \.self) { filter in

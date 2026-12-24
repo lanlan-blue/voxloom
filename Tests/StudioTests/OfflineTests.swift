@@ -2,7 +2,7 @@ import AVFoundation
 @testable import StudioCore
 import Testing
 
-private func withAudioPair(_ body: (URL, URL) throws -> Void) throws {
+func withAudioPair(_ body: (URL, URL) throws -> Void) throws {
     let fm = FileManager.default
     let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: directory, withIntermediateDirectories: false)

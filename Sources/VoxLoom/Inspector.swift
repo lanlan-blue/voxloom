@@ -98,20 +98,24 @@ struct Inspector: View {
                 Portrait(index: s.voice.art).frame(width: 52, height: 52).clipShape(Circle())
                     .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1.5))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text((s.voice.art >= 12 && s.voice.subtitle != "CUSTOM" ? "拟声 · " : "") + s.voice.subtitle)
-                        .face(11, .semibold).tracking(0.6).foregroundStyle(Color.lavender).lineLimit(1)
+                    if s.neural != nil {
+                        Text("AI · MeanVC2").face(11, .bold).tracking(0.6).foregroundStyle(Color.mintGlow)
+                    } else {
+                        Text((s.voice.art >= 12 && s.voice.subtitle != "CUSTOM" ? "拟声 · " : "") + s.voice.subtitle)
+                            .face(11, .semibold).tracking(0.6).foregroundStyle(Color.lavender).lineLimit(1)
+                    }
                     HStack(spacing: 6) {
                         Text(s.voice.name).face(21, .bold).lineLimit(1).minimumScaleFactor(0.7)
                         Button { showNotes = true } label: {
                             Image(systemName: "info.circle").face(13).foregroundColor(.lavender)
                         }.help("表演提示与网络参考").popover(isPresented: $showNotes) {
-                            PerformanceNotes(item: s.voice)
+                            PerformanceNotes(item: s.voice, neural: s.neural != nil)
                         }
                     }
                 }
                 Spacer(minLength: 0)
                 if s.active {
-                    Label("实时", systemImage: "waveform")
+                    Label(s.pending ? "切换中" : (s.latencyMS > 0 ? "约 \(s.latencyMS) ms" : "实时"), systemImage: "waveform")
                         .face(12, .bold).foregroundStyle(Color.mintGlow)
                         .padding(.horizontal, 11).frame(height: 32).tile(.white.opacity(0.12), 18)
                 } else {
@@ -201,10 +205,10 @@ struct Inspector: View {
                 Button { s.enabled.toggle() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "power").face(14, .bold)
-                        Text(s.enabled ? "效果已开" : "效果已关").face(13, .semibold)
+                        Text(s.neural == nil ? (s.enabled ? "效果已开" : "效果已关") : (s.enabled ? "后期已开" : "后期已关")).face(13, .semibold)
                     }.foregroundColor(s.enabled ? .mintGlow : .white.opacity(0.6))
                         .frame(maxWidth: .infinity, minHeight: 38).tile(.white.opacity(0.08), 11)
-                }.help("开关声音效果，麦克风状态不变")
+                }.help(s.neural == nil ? "开关声音效果，麦克风状态不变" : "只开关调音台后期，AI 保持运行。可停麦后在「AI 变声」中关闭。")
                 Button { s.panel = .save } label: {
                     Label("另存音色", systemImage: "plus").face(13, .semibold)
                         .frame(maxWidth: .infinity, minHeight: 38).tile(Color(0x6d4de5), 11)
@@ -223,6 +227,7 @@ struct Inspector: View {
 
 struct PerformanceNotes: View {
     var item: Voice
+    var neural: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(item.name + " · 试着这样说").face(16, .bold)
@@ -234,7 +239,7 @@ struct PerformanceNotes: View {
                         .foregroundColor(.violet).face(13, .semibold)
                 }
             }
-            Text("角色台词按角色音高校准系统朗读。用「同句对比」或「我的音频」试听实际参数。实时效果取决于你的嗓音和语气。")
+            Text(neural ? "试听和开麦都使用已绑定的 AI 声线。用「我的音频」导入自己的原声试听。实际相似度会受口音、情绪和录音质量影响。" : "角色台词按角色音高校准系统朗读。用「同句对比」或「我的音频」试听实际参数。实时效果取决于你的嗓音和语气。")
                 .face(12).foregroundColor(.soft)
         }.fixedSize(horizontal: false, vertical: true).frame(width: 266, alignment: .leading)
             .padding(19).foregroundColor(.ink)

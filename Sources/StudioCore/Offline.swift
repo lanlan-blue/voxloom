@@ -21,7 +21,7 @@ public enum Offline {
     /// The optional limit applies to input audio, in seconds. Effects can
     /// ring out after that point. Run this synchronous method off the UI thread.
     public static func render(from source: URL, to destination: URL,
-                              params: VLParams, limit: Double? = nil) throws {
+                              params: VLParams, limit: Double? = nil, neural: NeuralVoice? = nil) throws {
         try Task.checkCancellation()
         guard source.isFileURL && destination.isFileURL else { throw Failure.unsupported }
         guard !sameFile(source, destination) else { throw Failure.sameFile }
@@ -33,7 +33,7 @@ public enum Offline {
             .appendingPathComponent(".voxloom-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: temp) }
         try autoreleasepool {
-            try convert(source: source, temp: temp, params: params, limit: limit)
+            try convert(source: source, temp: temp, params: params, limit: limit, neural: neural)
         }
         try Task.checkCancellation()
         guard !sameFile(source, destination) else { throw Failure.sameFile }
@@ -49,13 +49,14 @@ public enum Offline {
             first.st_dev == second.st_dev && first.st_ino == second.st_ino
     }
 
-    private static func convert(source: URL, temp: URL, params: VLParams, limit: Double?) throws {
+    private static func convert(source: URL, temp: URL, params: VLParams, limit: Double?, neural: NeuralVoice?) throws {
         let reader = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32,
                                      interleaved: false)
         let format = reader.processingFormat
         let rate = format.sampleRate
         let channels = Int(format.channelCount)
-        let chunk: AVAudioFrameCount = 4096
+        let engine = try neural.map { try NeuralEngine(voice: $0, rate: rate) }
+        let chunk = AVAudioFrameCount(engine?.blockFrames ?? 4096)
         guard channels > 0, let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk),
               let processor = vl_create(rate) else { throw Failure.unsupported }
         defer { vl_destroy(processor) }
@@ -80,24 +81,43 @@ public enum Offline {
             try writer.write(from: output)
         }
 
+        // Process exactly the same 40 ms blocks as live capture. Discard
+        // startup padding and drain the retained context at EOF.
+        var skip = engine?.delayFrames ?? 0
+        var consumed: Int64 = 0
+        var ended = false
         while written < cap {
             try Task.checkCancellation()
-            let request = AVAudioFrameCount(min(Int64(chunk), cap - written))
-            try reader.read(into: input, frameCount: request)
-            let n = input.frameLength
-            if n == 0 { break }
-            guard let planes = input.floatChannelData else { throw Failure.unsupported }
-            if channels == 1 {
-                vl_process(processor, planes[0], mono, Int32(n), params)
-            } else {
-                for i in 0..<Int(n) {
-                    var sample: Float = 0
-                    for c in 0..<channels { sample += planes[c][i] }
-                    mono[i] = sample / Float(channels)
+            var n = 0
+            if !ended && consumed < cap {
+                let request = AVAudioFrameCount(min(Int64(chunk), cap - consumed))
+                try reader.read(into: input, frameCount: request)
+                n = Int(input.frameLength)
+                guard let planes = input.floatChannelData else { throw Failure.unsupported }
+                if channels == 1 {
+                    mono.update(from: planes[0], count: n)
+                } else {
+                    for i in 0..<n {
+                        var sample: Float = 0
+                        for c in 0..<channels { sample += planes[c][i] }
+                        mono[i] = sample / Float(channels)
+                    }
                 }
-                vl_process(processor, mono, mono, Int32(n), params)
+                consumed += Int64(n)
+                ended = n == 0
             }
-            try write(n)
+            if n == 0 && written >= consumed { break }
+            if let engine {
+                for i in n..<Int(chunk) { mono[i] = 0 }
+                let converted = try engine.process(Array(UnsafeBufferPointer(start: mono, count: Int(chunk))))
+                let start = min(skip, converted.count)
+                skip -= start
+                n = min(converted.count - start, Int(consumed - written))
+                if n == 0 { continue }
+                converted.withUnsafeBufferPointer { mono.update(from: $0.baseAddress! + start, count: n) }
+            }
+            vl_process(processor, mono, mono, Int32(n), params)
+            try write(AVAudioFrameCount(n))
         }
         guard written > 0 else { throw Failure.empty }
         guard params.mix > 0 && params.gain > 0 else { return }

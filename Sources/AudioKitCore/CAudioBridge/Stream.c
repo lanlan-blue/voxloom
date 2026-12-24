@@ -38,6 +38,10 @@ VLStream *vl_stream_create(double sourceRate, double mainRate, double monitorRat
 void vl_stream_destroy(VLStream *s) {
     if (!s) return;
     vl_stop_devices(s);
+    if (s->port) {
+        vl_port_cancel(s->port);
+        vl_port_release(s->port);
+    }
     vl_stream_finish(s);
     vl_destroy(s->dsp);
     for (int i = 0; i < VL_SINKS; ++i) free(s->sinks[i].fifo);
@@ -88,7 +92,17 @@ void vl_stream_push(VLStream *s, const float *input, UInt32 count) {
     }
     while (count) {
         UInt32 n = count > VL_MAX_BLOCK ? VL_MAX_BLOCK : count;
-        vl_process(s->dsp, input, s->processed, (int)n, s->params[s->reader]);
+        VLParams patch = s->params[s->reader];
+        const float *source = input;
+        if (s->port) {
+            // No dry fallback. Mix/bypass is relative to the converted voice.
+            bool muted = !isfinite(patch.gain) || patch.gain <= 0;
+            vl_port_exchange(s->port, input, s->processed, n, muted);
+            // A failed session must also silence pending pitch/reverb tails.
+            if (!vl_port_running(s->port)) patch.gain = 0;
+            source = s->processed;
+        }
+        vl_process(s->dsp, source, s->processed, (int)n, patch);
         float decay = expf(-6.f * n / s->source.rate);
         float inPeak = s->inPeak * decay, outPeak = s->outPeak * decay;
         for (UInt32 i = 0; i < n; ++i) {
