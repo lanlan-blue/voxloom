@@ -15,7 +15,7 @@ final class NeuralSession: @unchecked Sendable {
     init(_ voice: NeuralVoice, rate: Double, mode: NeuralMode) throws {
         let stream = try NeuralEngine(voice: voice, rate: rate, mode: mode)
         engine = stream
-        blockDurationTimeout = voice.rvcRole == nil ? 1.5 : 2.5
+        blockDurationTimeout = voice.workerRole == nil ? 1.5 : 2.5
         delay = Double(stream.delayFrames) / rate
         block = stream.blockFrames
     }

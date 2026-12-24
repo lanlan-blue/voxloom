@@ -30,16 +30,34 @@ struct NeuralSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(s.voice.name + " · AI 变声").face(20, .bold).lineLimit(1)
-                    Text(link?.rvcRole == nil ? "MeanVC2   /   本机推理" : "RVC v2   /   本机推理").face(12, .semibold).foregroundColor(.violet)
+                    Text((link?.engineName ?? "MeanVC2") + "   /   本机推理").face(12, .semibold).foregroundColor(.violet)
                 }
                 Spacer()
                 Toggle("启用", isOn: Binding(get: { s.neural != nil }, set: { s.useAI($0) }))
                     .toggleStyle(.switch).fixedSize().disabled(link == nil || working != nil)
             }
-            if link?.rvcRole != nil && reference == nil {
+            if let other = s.alternative, reference == nil {
+                Picker("声线", selection: Binding(get: { s.alternativeSelected }, set: { s.chooseAlternative($0) })) {
+                    Text(s.profiles[s.voice.id] == nil ? "原预设" : "原绑定").tag(false)
+                    Text(other.workerRole == nil ? other.source : other.engineName).tag(true)
+                }.pickerStyle(.segmented).disabled(working != nil)
+                if other.workerRole == nil {
+                    Text("候选对白的片源与配音方式尚未核实，仅供比较。").face(12).foregroundColor(.soft)
+                }
+            }
+            if let link, link.workerRole != nil && reference == nil {
                 VStack(alignment: .leading, spacing: 5) {
-                    Label("RVC v2 · 配音版本待核", systemImage: "waveform").face(14, .semibold)
-                    Text("直接使用本机角色权重，200 毫秒分块。首次载入需要预热。切换角色前请先停麦。")
+                    Label(link.source, systemImage: "waveform").face(14, .semibold)
+                    if link.bypassTuning != nil {
+                        Picker("实时输入", selection: Binding(get: { link.bypassTuning == false },
+                                                            set: { s.useStreamTuning($0) })) {
+                            Text("原模型").tag(false)
+                            Text("分块微调").tag(true)
+                        }.pickerStyle(.segmented).disabled(working != nil || s.neural == nil)
+                        Text("分块微调改善实时输入的一致性。模型保留你的口音。")
+                            .face(12).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("每块 200 毫秒。首次载入需要预热，换角色前请停麦。")
                         .face(12).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
                 }.padding(11).frame(maxWidth: .infinity, alignment: .leading).tile(Color(0xece7ff))
             } else {
@@ -74,7 +92,7 @@ struct NeuralSheet: View {
                     }.face(13, .medium).padding(11).tile(Color(0xece7ff))
                 }
             }
-            if let style = NeuralVoice.Style(rawValue: s.voice.id), let link, reference == nil {
+            if !s.alternativeSelected, let style = NeuralVoice.Style(rawValue: s.voice.id), let link, link.workerRole == nil, reference == nil {
                 Toggle("早期动画调音", isOn: Binding(get: { link.style == style }, set: { on in
                     var next = link
                     next.style = on ? style : nil
@@ -143,7 +161,7 @@ struct NeuralSheet: View {
                 Text(error).face(12).foregroundColor(.coral).lineLimit(4)
             }
             HStack {
-                if s.profiles[s.voice.id] != nil {
+                if !s.alternativeSelected && s.profiles[s.voice.id] != nil {
                     Button("移除声线", role: .destructive) { deleting = true }.disabled(working != nil)
                         .confirmationDialog("移除后需重新导入音卡或参考录音。", isPresented: $deleting) {
                             Button("从本机移除", role: .destructive) {

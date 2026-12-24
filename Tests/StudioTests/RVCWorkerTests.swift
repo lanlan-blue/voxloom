@@ -26,8 +26,52 @@ struct RVCWorkerTests {
         #expect(!p.isRunning)
     }
 
+    @Test func supportsInstalledCartoonModels() throws {
+        let requested = Set(["xiongda", "xionger", "guangtouqiang", "huitailang", "sunwukong", "labixiaoxin"])
+        #expect(requested.isSubset(of: RVCWorker.roles))
+        #expect(RVCWorker.roles.isSubset(of: Set(Voice.bank.map(\.id))))
+        for role in RVCWorker.roles {
+            let v = try NeuralVoice(vector: [], referenceHz: 0, source: "test", training: nil, rvcRole: role)
+            #expect(v.valid && v.tuning(for: .conversation) == Patch())
+            #expect(v.badge == (role == "labixiaoxin" ? "RVC·日版" : "RVC·待核"))
+        }
+    }
+
+    @Test func codecRolesAreSeparateFromRVC() throws {
+        let v = try NeuralVoice(vector: [], referenceHz: 0, source: "test", training: nil, codecRole: "huitailang")
+        #expect(v.workerRole == "huitailang" && v.engineName == "BiCodec" && v.rvcRole == nil)
+        #expect(v.valid && v.tuning(for: .quality) == Patch())
+        #expect(!RVCWorker.installed(role: "haimianbaobao", backend: .codec))
+        #expect(!RVCWorker.hasProjection(role: "../huitailang", backend: .codec))
+        #expect(throws: NeuralError.self) {
+            try NeuralVoice(vector: [], referenceHz: 0, source: "", training: nil, rvcRole: "paidaxing", codecRole: "huitailang")
+        }
+        #expect(throws: NeuralError.self) {
+            try NeuralVoice(vector: [], referenceHz: 0, source: "", training: nil, codecRole: "sunwukong")
+        }
+    }
+
+    @Test func optionalReferenceCannotReplaceSavedVoiceOrLaunchWorker() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = root.appendingPathComponent("Candidates")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = NeuralFiles(runtime: root, models: root, directory: root)
+        let url = dir.appendingPathComponent("xiongda.json")
+        let voice = try NeuralVoice(vector: Array(repeating: 0.1, count: 256), referenceHz: 135, source: "对白 · 来源待核")
+        try JSONEncoder().encode(voice).write(to: url)
+        #expect(files.candidate(for: "xiongda")?.badge == "AI·待核")
+        #expect(files.candidate(for: "../Candidates/xiongda") == nil)
+        #expect(try files.read().isEmpty)
+        let worker = try NeuralVoice(vector: [], referenceHz: 0, source: "来源待核", training: nil, rvcRole: "xiongda")
+        try JSONEncoder().encode(worker).write(to: url)
+        #expect(files.candidate(for: "xiongda") == nil)
+        try Data(repeating: 1, count: 16385).write(to: url)
+        #expect(files.candidate(for: "xiongda") == nil)
+    }
+
     @Test func rejectUnknownRoles() {
-        for role in ["../haimianbaobao", "haimianbaobao/", "xiongda", "", "lanyangyang.py"] {
+        for role in ["../haimianbaobao", "haimianbaobao/", "xiongda/..", "", "lanyangyang.py"] {
             #expect(!RVCWorker.installed(role: role))
             #expect(throws: NeuralError.self) { try RVCWorker(role: role, rate: 48_000) }
         }

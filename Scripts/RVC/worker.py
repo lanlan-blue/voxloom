@@ -5,13 +5,38 @@ The parent supplies exactly 200 ms of mono float32 PCM per request.
 """
 
 import contextlib
+import hashlib
 from pathlib import Path
 import struct
 import sys
 
 
-def run(role, rate, reader, writer):
-    if role not in {"haimianbaobao", "paidaxing", "lanyangyang"} or not 8000 <= rate <= 192000:
+ROLES = {"haimianbaobao", "paidaxing", "lanyangyang", "sunwukong", "labixiaoxin",
+         "xiongda", "xionger", "guangtouqiang", "huitailang"}
+
+
+def load_projection(path, base):
+    import numpy as np
+    import zipfile
+
+    with zipfile.ZipFile(path) as z:
+        files = z.infolist()
+        if (len(files) != 2 or {f.filename for f in files} != {"base.npy", "projection.npy"}
+                or any(f.file_size > 600_000 for f in files)):
+            raise ValueError("Unexpected stream adapter format")
+    with np.load(path, allow_pickle=False) as values:
+        w, digest = values["projection"], values["base"]
+    with base.open("rb") as f:
+        if (digest.shape != (32,) or digest.dtype != np.uint8
+                or digest.tobytes() != hashlib.file_digest(f, "sha256").digest()):
+            raise ValueError("Adapter and model do not match")
+    if w.shape != (192, 768) or w.dtype != np.float32 or not np.isfinite(w).all():
+        raise ValueError("Invalid projection")
+    return w
+
+
+def run(role, rate, reader, writer, tuned=False):
+    if role not in ROLES or not 8000 <= rate <= 192000:
         raise ValueError("Invalid role or rate")
     import numpy as np
     from scipy.signal import resample_poly
@@ -22,6 +47,15 @@ def run(role, rate, reader, writer):
     engine = RVCEngine(str(directory / (role + ".npz")), str(directory / (role + ".json")),
                        str(directory / "hubert.npz"), str(directory / "rmvpe.npz"),
                        f0_method="rmvpe", synth_fp16=True)
+    if tuned:
+        import mlx.core as mx
+        projection = load_projection(directory / (role + ".stream.npz"), directory / (role + ".npz"))
+        layer = engine.net_g.enc_p.emb_phone
+        if (tuple(layer.weight.shape) != projection.shape or
+                np.linalg.norm(projection - np.asarray(layer.weight, dtype=np.float32)) >
+                0.11 * np.linalg.norm(np.asarray(layer.weight, dtype=np.float32))):
+            raise ValueError("Excessive projection change")
+        layer.weight = mx.array(projection, dtype=layer.weight.dtype)
     # Run a full warmup before the capture port is connected. Disable the
     # library's early return on silence so a short final syllable can drain.
     session = StreamProcessor(engine, block_ms=200, crossfade_ms=60, extra_ms=300,
@@ -70,4 +104,4 @@ def run(role, rate, reader, writer):
 if __name__ == "__main__":
     out = sys.stdout.buffer
     with contextlib.redirect_stdout(sys.stderr):
-        run(sys.argv[1], float(sys.argv[2]), sys.stdin.buffer, out)
+        run(sys.argv[1], float(sys.argv[2]), sys.stdin.buffer, out, sys.argv[3:] == ["--stream"])

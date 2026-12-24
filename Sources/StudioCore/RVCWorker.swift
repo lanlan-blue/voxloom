@@ -1,16 +1,51 @@
 import Darwin
 import Foundation
 
-/// One local RVC process per session. Open and process on a background worker.
+/// One local RVC or BiCodec process per session. Open and process on a background worker.
 /// Cancellation is safe from the control thread, including during pipe I/O.
 public final class RVCWorker: @unchecked Sendable {
+    public static let roles: Set<String> = [
+        "haimianbaobao", "paidaxing", "lanyangyang", "sunwukong", "labixiaoxin",
+        "xiongda", "xionger", "guangtouqiang", "huitailang"
+    ]
     public static let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/VoxLoom/RVC", isDirectory: true)
     private static let python = root.appendingPathComponent("venv/bin/python")
-    private static let script = root.appendingPathComponent("worker.py")
+    public enum Backend: String, Sendable {
+        case rvc = "RVC", codec = "BiCodec"
 
-    public static func installed(role: String) -> Bool {
-        guard ["haimianbaobao", "paidaxing", "lanyangyang"].contains(role) else { return false }
+        var directory: URL {
+            switch self {
+            case .rvc: return RVCWorker.root
+            case .codec: return RVCWorker.root.deletingLastPathComponent().appendingPathComponent(rawValue)
+            }
+        }
+
+        func accepts(_ role: String) -> Bool {
+            self == .codec ? role == "huitailang" : RVCWorker.roles.contains(role)
+        }
+
+        func requiredFiles(_ role: String) -> [String] {
+            switch self {
+            case .rvc: return ["\(role).npz", "\(role).json", "hubert.npz", "rmvpe.npz"]
+            case .codec: return ["\(role).npz", "bicodec.npz", "wav2vec.npz"]
+            }
+        }
+    }
+
+    public static func hasProjection(role: String, backend: Backend = .rvc) -> Bool {
+        guard backend.accepts(role) else { return false }
+        let path = backend.directory.appendingPathComponent("models/\(role).stream.npz").path
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let size = attrs[.size] as? NSNumber else { return false }
+        return (1...1_200_000).contains(size.intValue) && FileManager.default.isReadableFile(atPath: path)
+    }
+
+    public static func installed(role: String, backend: Backend = .rvc) -> Bool {
+        guard backend.accepts(role) else { return false }
+        let root = backend.directory
+        let script = root.appendingPathComponent("worker.py")
         let fm = FileManager.default
         func owned(_ url: URL, _ type: FileAttributeType) -> Bool {
             guard let attrs = try? fm.attributesOfItem(atPath: url.path),
@@ -19,12 +54,13 @@ public final class RVCWorker: @unchecked Sendable {
                   let mode = attrs[.posixPermissions] as? NSNumber else { return false }
             return owner.uint32Value == geteuid() && mode.intValue & 0o022 == 0
         }
-        guard owned(root, .typeDirectory), owned(script, .typeRegular),
+        guard owned(Self.root, .typeDirectory), owned(root, .typeDirectory), owned(script, .typeRegular),
               fm.isReadableFile(atPath: script.path), fm.isExecutableFile(atPath: python.path),
               (try? python.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
         else { return false }
         let models = root.appendingPathComponent("models", isDirectory: true)
-        return ["\(role).npz", "\(role).json", "hubert.npz", "rmvpe.npz"].allSatisfy { name in
+        guard owned(models, .typeDirectory) else { return false }
+        return backend.requiredFiles(role).allSatisfy { name in
             let path = models.appendingPathComponent(name).path
             guard let attrs = try? fm.attributesOfItem(atPath: path),
                   attrs[.type] as? FileAttributeType == .typeRegular,
@@ -38,14 +74,18 @@ public final class RVCWorker: @unchecked Sendable {
     private let channel: RVCChannel
     private let timeout: TimeInterval
 
-    public convenience init(role: String, rate: Double) throws {
-        guard (8_000...192_000).contains(rate), Self.installed(role: role) else {
-            throw NeuralError("RVC 角色未安装或采样率不受支持。")
+    public convenience init(role: String, rate: Double, tuned: Bool = false, backend: Backend = .rvc) throws {
+        guard (8_000...192_000).contains(rate), Self.installed(role: role, backend: backend) else {
+            throw NeuralError("本机模型角色未安装或采样率不受支持。")
         }
         let process = Process()
         process.executableURL = Self.python
-        process.currentDirectoryURL = Self.root
-        process.arguments = ["-I", "-B", Self.script.path, role, String(Int(rate.rounded()))]
+        process.currentDirectoryURL = backend.directory
+        process.arguments = ["-I", "-B", backend.directory.appendingPathComponent("worker.py").path, role, String(Int(rate.rounded()))]
+        if tuned {
+            guard Self.hasProjection(role: role, backend: backend) else { throw NeuralError("未找到本机实时微调参数。") }
+            process.arguments?.append("--stream")
+        }
         process.environment = ["HOME": FileManager.default.homeDirectoryForCurrentUser.path,
                                "TMPDIR": FileManager.default.temporaryDirectory.path, "PATH": "/usr/bin:/bin"]
         try self.init(process: process, rate: rate, startup: 80, timeout: 2)
@@ -58,8 +98,8 @@ public final class RVCWorker: @unchecked Sendable {
     #endif
 
     private init(process: Process, rate: Double, startup: TimeInterval, timeout: TimeInterval) throws {
-        guard !Thread.isMainThread else { throw NeuralError("请在后台启动 RVC。") }
-        guard (8_000...192_000).contains(rate) else { throw NeuralError("RVC 采样率无效。") }
+        guard !Thread.isMainThread else { throw NeuralError("请在后台启动本机模型。") }
+        guard (8_000...192_000).contains(rate) else { throw NeuralError("本机模型采样率无效。") }
         try Task.checkCancellation()
         self.timeout = timeout
         blockFrames = Int((rate * 0.2).rounded())
@@ -68,7 +108,7 @@ public final class RVCWorker: @unchecked Sendable {
         try header.withUnsafeMutableBytes { try channel.exchange(nil, into: $0, timeout: startup) }
         let delay = header.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self)) }
         guard header.prefix(4).elementsEqual("VLR1".utf8), Double(delay) <= 5 * rate else {
-            throw NeuralError("RVC 启动响应无效，请检查本机安装。")
+            throw NeuralError("本机模型启动响应无效，请检查本机安装。")
         }
         self.channel = channel
         delayFrames = Int(delay)
@@ -77,10 +117,10 @@ public final class RVCWorker: @unchecked Sendable {
     public func cancel() { channel.cancel() }
 
     public func process(_ input: [Float]) throws -> [Float] {
-        guard !Thread.isMainThread else { throw NeuralError("请在后台运行 RVC。") }
+        guard !Thread.isMainThread else { throw NeuralError("请在后台运行本机模型。") }
         guard input.count == blockFrames, input.allSatisfy(\.isFinite) else {
             cancel()
-            throw NeuralError("RVC 输入音频块无效。")
+            throw NeuralError("本机模型输入音频块无效。")
         }
         // Intel and Apple Silicon macOS both store Float in little-endian order.
         var output = [Float](repeating: 0, count: blockFrames)
@@ -88,7 +128,7 @@ public final class RVCWorker: @unchecked Sendable {
         guard output.allSatisfy({ $0.isFinite && abs($0) <= 1 }),
               output != input || input.allSatisfy({ $0 == 0 }) else {
             cancel()
-            throw NeuralError("RVC 返回异常音频或未经变声的原声，已停止传输。")
+            throw NeuralError("本机模型返回异常音频或未经变声的原声，已停止传输。")
         }
         return output
     }
@@ -110,12 +150,12 @@ private final class RVCChannel {
         process.standardError = FileHandle.nullDevice
         // A failed write must throw, never deliver SIGPIPE to the audio app.
         guard fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
-            throw NeuralError("无法配置 RVC 通道。")
+            throw NeuralError("无法配置本机模型通道。")
         }
         for fd in [input.fileDescriptor, output.fileDescriptor] {
             let flags = fcntl(fd, F_GETFL)
             guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else {
-                throw NeuralError("无法配置 RVC 通道。")
+                throw NeuralError("无法配置本机模型通道。")
             }
         }
         try process.run()
@@ -148,7 +188,7 @@ private final class RVCChannel {
     func exchange(_ samples: [Float]?, into reply: UnsafeMutableRawBufferPointer, timeout: TimeInterval) throws {
         guard operation.try() else {
             if state.withLock({ stopped }) { throw CancellationError() }
-            throw NeuralError("RVC 正在处理上一个音频块。")
+            throw NeuralError("本机模型正在处理上一个音频块。")
         }
         defer { operation.unlock() }
         // FileHandle.fileDescriptor raises an Objective-C exception after
@@ -180,7 +220,7 @@ private final class RVCChannel {
     private func checkBoundary() throws {
         var p = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN), revents: 0)
         if Darwin.poll(&p, 1, 0) > 0 {
-            throw NeuralError("RVC 回复长度异常或进程已退出，已停止传输。")
+            throw NeuralError("本机模型回复长度异常或进程已退出，已停止传输。")
         }
     }
 
@@ -188,11 +228,11 @@ private final class RVCChannel {
                           perform: (Int32, Int, Int) -> Int) throws {
         var p = pollfd(fd: fd, events: Int16(event), revents: 0)
         var done = 0
-        let failure = NeuralError("RVC 进程已断开，已停止传输。")
+        let failure = NeuralError("本机模型进程已断开，已停止传输。")
         while done < count {
             if Task.isCancelled || state.withLock({ stopped }) { throw CancellationError() }
             let now = DispatchTime.now().uptimeNanoseconds
-            guard now < deadline else { throw NeuralError("RVC 响应超时，已停止传输。") }
+            guard now < deadline else { throw NeuralError("本机模型响应超时，已停止传输。") }
             let remaining = (deadline - now + 999_999) / 1_000_000
             let n = Darwin.poll(&p, 1, Int32(min(40, remaining)))
             if n == 0 || (n < 0 && errno == EINTR) { continue }

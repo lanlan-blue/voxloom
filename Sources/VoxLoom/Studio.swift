@@ -70,9 +70,33 @@ final class Studio: ObservableObject {
 
     var neural: NeuralVoice? { ai(for: voice) }
     // Installed models live outside voices.json. Explicit user bindings
-    // always take precedence and disabling an installed model persists.
-    private var installedRVC = [String: NeuralVoice]()
-    func binding(for item: Voice) -> NeuralVoice? { profiles[item.id] ?? installedRVC[item.id] }
+    // take precedence until the user explicitly selects another source.
+    @Published private var installedModels = [String: NeuralVoice]()
+    private var candidates = [String: NeuralVoice]()
+    @Published private var useAlternative = Set(UserDefaults.standard.stringArray(forKey: "alternativeVoices") ?? []) {
+        didSet { UserDefaults.standard.set(Array(useAlternative), forKey: "alternativeVoices") }
+    }
+
+    var alternative: NeuralVoice? {
+        if profiles[voice.id] != nil, let model = installedModels[voice.id] { return model }
+        return candidates[voice.id]
+    }
+    var alternativeSelected: Bool { alternative != nil && useAlternative.contains(voice.id) }
+
+    func binding(for item: Voice) -> NeuralVoice? {
+        if useAlternative.contains(item.id) {
+            if profiles[item.id] != nil, let model = installedModels[item.id] { return model }
+            if let candidate = candidates[item.id] { return candidate }
+        }
+        return profiles[item.id] ?? installedModels[item.id]
+    }
+
+    func chooseAlternative(_ on: Bool) {
+        guard !active && !pending, alternative != nil else { return }
+        stopPlayback()
+        if on { useAlternative.insert(voice.id) } else { useAlternative.remove(voice.id) }
+        useAI(true)
+    }
     func ai(for item: Voice) -> NeuralVoice? { disabledAI.contains(item.id) ? nil : binding(for: item) }
 
     func linkAI(_ profile: NeuralVoice?, to item: Voice) throws {
@@ -81,7 +105,8 @@ final class Studio: ObservableObject {
         next[item.id] = profile
         try NeuralFiles.current.write(next)
         profiles = next
-        if profile == nil && installedRVC[item.id] != nil { disabledAI.insert(item.id) }
+        useAlternative.remove(item.id)
+        if profile == nil && installedModels[item.id] != nil { disabledAI.insert(item.id) }
         else { disabledAI.remove(item.id) }
         if item.id == voice.id { patch = preset(voice); enabled = true }
     }
@@ -94,6 +119,14 @@ final class Studio: ObservableObject {
         next[item.id] = profile
         try NeuralFiles.current.write(next)
         profiles = next
+    }
+
+    func useStreamTuning(_ on: Bool) {
+        let role = voice.id
+        guard !active && !pending, neural?.workerRole == role, installedModels[role]?.bypassTuning != nil else { return }
+        stopPlayback()
+        installedModels[role]?.bypassTuning = !on
+        UserDefaults.standard.set(!on, forKey: "streamBypass." + role)
     }
 
     func useAI(_ on: Bool) {
@@ -181,8 +214,13 @@ final class Studio: ObservableObject {
         refresh()
         do {
             profiles = try NeuralFiles.current.read()
-            for role in ["haimianbaobao", "paidaxing", "lanyangyang"] {
-                installedRVC[role] = NeuralVoice.localRVC(for: role)
+            for role in RVCWorker.roles {
+                var profile = NeuralVoice.localRVC(for: role) ?? NeuralVoice.localCodec(for: role)
+                if profile?.bypassTuning != nil {
+                    profile?.bypassTuning = UserDefaults.standard.bool(forKey: "streamBypass." + role)
+                }
+                installedModels[role] = profile
+                if profile == nil { candidates[role] = NeuralFiles.current.candidate(for: role) }
             }
             patch = preset(voice)
         } catch { report(error) }
@@ -210,8 +248,8 @@ final class Studio: ObservableObject {
         guard !pending else { return }
         if active && next.id != voice.id {
             if let session = neuralSession, let target = ai(for: next) {
-                guard neural?.rvcRole == nil && target.rvcRole == nil else {
-                    notice = Notice(title: "请先停止变声", message: "RVC 使用独立的角色模型，停麦后可以切换。")
+                guard neural?.workerRole == nil && target.workerRole == nil else {
+                    notice = Notice(title: "请先停止变声", message: "独立角色模型需要停麦后才能切换。")
                     return
                 }
                 session.replace(target)
@@ -219,7 +257,7 @@ final class Studio: ObservableObject {
                 return
             }
             if (neuralSession != nil) != (ai(for: next) != nil) {
-                notice = Notice(title: "请先停止变声", message: "开麦时可以在 MeanVC2 声线之间切换。切换 RVC 模型或普通音色前请先停麦。")
+                notice = Notice(title: "请先停止变声", message: "开麦时可以在 MeanVC2 声线之间切换。切换独立模型或普通音色前请先停麦。")
                 return
             }
         }

@@ -98,8 +98,8 @@ struct Inspector: View {
                 Portrait(index: s.voice.art).frame(width: 52, height: 52).clipShape(Circle())
                     .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1.5))
                 VStack(alignment: .leading, spacing: 3) {
-                    if s.neural?.rvcRole != nil {
-                        Text("RVC v2 · 版本待核").face(12, .bold).foregroundColor(.mintGlow)
+                    if let model = s.neural, model.workerRole != nil {
+                        Text(model.engineName + (model.rvcRole == "labixiaoxin" ? " · 日版候选" : " · 版本待核")).face(12, .bold).foregroundColor(.mintGlow)
                             .help("已加载本机角色权重。配音版本未经核实，切换角色前请停麦。")
                     } else if s.neural != nil {
                         Menu {

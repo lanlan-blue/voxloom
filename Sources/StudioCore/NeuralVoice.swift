@@ -14,6 +14,12 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
     public let source: String
     public let training: VoiceTraining?
     public let rvcRole: String?
+    public let codecRole: String?
+    public var workerRole: String? { rvcRole ?? codecRole }
+    public var engineName: String {
+        if codecRole != nil { return "BiCodec" }
+        return rvcRole == nil ? "MeanVC2" : "RVC v2"
+    }
     // An optional flag keeps older bindings and card data intact during A/B.
     public var bypassTuning: Bool?
 
@@ -21,8 +27,18 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
     /// synthetic prompt or placeholder MeanVC2 speaker embedding.
     public static func localRVC(for role: String) -> NeuralVoice? {
         guard RVCWorker.installed(role: role) else { return nil }
-        return try? NeuralVoice(vector: [], referenceHz: 0, source: "RVC v2 · 配音版本待核",
-                                training: nil, rvcRole: role)
+        let label = role == "labixiaoxin" ? "RVC v2 · 日版候选，演员待核" : "RVC v2 · 配音版本待核"
+        var voice = try? NeuralVoice(vector: [], referenceHz: 0, source: label,
+                                     training: nil, rvcRole: role)
+        if RVCWorker.hasProjection(role: role) { voice?.bypassTuning = false }
+        return voice
+    }
+    public static func localCodec(for role: String) -> NeuralVoice? {
+        guard RVCWorker.installed(role: role, backend: .codec) else { return nil }
+        var voice = try? NeuralVoice(vector: [], referenceHz: 0, source: "Spark 音色 · 配音版本待核",
+                                     training: nil, codecRole: role)
+        if RVCWorker.hasProjection(role: role, backend: .codec) { voice?.bypassTuning = false }
+        return voice
     }
     private let memory40, memory120: GTMMemory?
 
@@ -40,16 +56,19 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
     /// A model badge describes the processing path, never the provenance
     /// of the sample. Make the older demo profiles explicit on their cards.
     public var badge: String {
-        if rvcRole != nil { return "RVC·待核" }
+        if codecRole != nil { return "VC·待核" }
+        if rvcRole != nil { return rvcRole == "labixiaoxin" ? "RVC·日版" : "RVC·待核" }
         if training != nil { return bypassTuning == true ? "AI·原模" : "AI·微调" }
         if source.contains("合成") { return "AI·合成" }
-        if source == "奶龙 · 公开参考片段" { return "AI·待核" }
+        if source.contains("待核") || source == "奶龙 · 公开参考片段" { return "AI·待核" }
         return "AI"
     }
 
     public var valid: Bool {
-        if let rvcRole {
-            return ["lanyangyang", "haimianbaobao", "paidaxing"].contains(rvcRole) &&
+        if let workerRole {
+            guard rvcRole == nil || codecRole == nil else { return false }
+            let backend: RVCWorker.Backend = codecRole == nil ? .rvc : .codec
+            return backend.accepts(workerRole) &&
                 vector.isEmpty && referenceHz == 0 && training == nil &&
                 memory40 == nil && memory120 == nil && style == nil
         }
@@ -68,7 +87,9 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
     }
 
     init(vector: [Float], referenceHz: Float, source: String, training: VoiceTraining?,
-         memory40: GTMMemory? = nil, memory120: GTMMemory? = nil, rvcRole: String? = nil) throws {
+         memory40: GTMMemory? = nil, memory120: GTMMemory? = nil, rvcRole: String? = nil,
+         codecRole: String? = nil) throws {
+        self.codecRole = codecRole
         self.rvcRole = rvcRole
         self.vector = vector
         self.referenceHz = referenceHz
@@ -92,7 +113,7 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
                 .following(referenceHz, strength: 0.48)
         case nil: break
         }
-        if training != nil || rvcRole != nil { return Patch() }
+        if training != nil || workerRole != nil { return Patch() }
         // Pre-3.1 bindings don't carry a separate style field.
         switch source {
         case "熊二 · 公开合成试听":
@@ -142,6 +163,22 @@ public struct NeuralFiles: Sendable {
         let result = try JSONDecoder().decode([String: NeuralVoice].self, from: Data(contentsOf: profiles))
         if !result.values.allSatisfy(\.valid) { throw NeuralError("已存音色损坏，请检查 voices.json。") }
         return result
+    }
+
+    /// Unverified local references are opt-in. They never override the
+    /// user's saved voice, enable a worker or include any trained layers.
+    public func candidate(for role: String) -> NeuralVoice? {
+        guard Voice.bank.contains(where: { $0.id == role }) else { return nil }
+        let path = directory.appendingPathComponent("Candidates/\(role).json")
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path.path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let size = attrs[.size] as? NSNumber, (1...16384).contains(size.intValue),
+              let data = try? Data(contentsOf: path),
+              let v = try? JSONDecoder().decode(NeuralVoice.self, from: data),
+              v.valid, v.workerRole == nil, v.training == nil, v.style == nil,
+              v.bypassTuning == nil, v.source.count <= 20, v.source.hasSuffix("来源待核"),
+              (50...750).contains(v.referenceHz) else { return nil }
+        return v
     }
 
     private func prepare() throws {
@@ -214,24 +251,25 @@ public enum NeuralMode: Int, CaseIterable, Sendable {
 /// One consumer per stream. All mutable neural context stays on its worker.
 public final class NeuralEngine {
     private let native: OpaquePointer?
-    private let rvc: RVCWorker?
+    private let localWorker: RVCWorker?
     private let mode: NeuralMode
     public let blockFrames: Int
-    public var delayFrames: Int { rvc?.delayFrames ?? Int(vlai_delay(native)) }
+    public var delayFrames: Int { localWorker?.delayFrames ?? Int(vlai_delay(native)) }
 
-    public func cancel() { rvc?.cancel() }
+    public func cancel() { localWorker?.cancel() }
 
     public init(voice: NeuralVoice, rate: Double, mode: NeuralMode = .quality, files: NeuralFiles = .current) throws {
         guard voice.valid, (8000...192000).contains(rate) else { throw NeuralError("音色或设备采样率无效。") }
         self.mode = mode
-        if let role = voice.rvcRole {
-            let worker = try RVCWorker(role: role, rate: rate)
+        if let role = voice.workerRole {
+            let worker = try RVCWorker(role: role, rate: rate, tuned: voice.bypassTuning == false,
+                                       backend: voice.codecRole == nil ? .rvc : .codec)
             native = nil
-            rvc = worker
+            localWorker = worker
             blockFrames = worker.blockFrames
             return
         }
-        rvc = nil
+        localWorker = nil
         blockFrames = Int((rate*0.04).rounded())
         var error = [CChar](repeating: 0, count: 512)
         let ptr: OpaquePointer?
@@ -250,7 +288,7 @@ public final class NeuralEngine {
 
     /// Must run on the same worker as process, never the main/audio threads.
     public func retarget(_ voice: NeuralVoice) throws {
-        guard let native, voice.rvcRole == nil else { throw NeuralError("切换 RVC 模型前请先停麦。") }
+        guard let native, voice.workerRole == nil else { throw NeuralError("切换独立模型前请先停麦。") }
         guard voice.valid else { throw NeuralError("音色特征无效，请重新导入。") }
         var error = [CChar](repeating: 0, count: 512)
         let result: Int32
@@ -264,7 +302,7 @@ public final class NeuralEngine {
 
     public func process(_ input: [Float]) throws -> [Float] {
         guard input.count == blockFrames else { throw NeuralError("麦克风采样率发生变化，请重新启动变声。") }
-        if let rvc { return try rvc.process(input) }
+        if let localWorker { return try localWorker.process(input) }
         var output = [Float](repeating: 0, count: blockFrames)
         var error = [CChar](repeating: 0, count: 512)
         guard vlai_process(native, input, &output, &error) != 0 else { throw NeuralError(String(cString: error)) }
