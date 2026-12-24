@@ -17,12 +17,13 @@ public struct Patch: Codable, Equatable, Sendable {
     public var breath: Float = 0
     public var growl: Float = 0
     public var wobble: Float = 0
+    public var tail: Float = 0
 
     public func parameters(gain: Float = 1, enabled: Bool = true) -> VLParams {
         VLParams(pitch: pitch, tone: tone, robot: robot, radio: radio,
                  reverb: reverb, echo: echo, drive: drive, mix: enabled ? mix : 0,
                  gain: gain, gate: enabled ? gate : 0,
-                 formant: formant, nasal: nasal, breath: breath, growl: growl, wobble: wobble)
+                 formant: formant, nasal: nasal, breath: breath, growl: growl, wobble: wobble, tail: tail)
     }
 }
 
@@ -45,6 +46,7 @@ extension Patch {
         breath = try container.decodeIfPresent(Float.self, forKey: .breath) ?? 0
         growl = try container.decodeIfPresent(Float.self, forKey: .growl) ?? 0
         wobble = try container.decodeIfPresent(Float.self, forKey: .wobble) ?? 0
+        tail = try container.decodeIfPresent(Float.self, forKey: .tail) ?? 0
     }
 
     public init(match: MatchReport) {
@@ -95,7 +97,7 @@ public struct Voice: Codable, Identifiable, Equatable, Sendable {
 
         // Cartoon impressions. Art indices also identify the base artwork of custom presets.
         Voice(id: "xionger", name: "熊二", subtitle: "憨厚鼻音", art: 12,
-              patch: Patch(pitch: 3.6, tone: -0.23, drive: 0.08, formant: -4.3, nasal: 0.68, breath: 0.03, growl: 0.22, wobble: 0.51)),
+              patch: Patch(pitch: 3.6, tone: -0.23, drive: 0.08, formant: -4.3, nasal: 0.68, breath: 0.03, growl: 0.17, wobble: 0.31, tail: 0.82)),
         Voice(id: "nailong", name: "奶龙", subtitle: "圆润弹跳", art: 13,
               patch: Patch(pitch: 8.7, tone: -0.32, formant: -5.1, nasal: 0.45, breath: 0.12, wobble: 0.82)),
         Voice(id: "naiwa", name: "奶娃", subtitle: "软糯童声", art: 14,
@@ -103,7 +105,7 @@ public struct Voice: Codable, Identifiable, Equatable, Sendable {
         Voice(id: "naiwa-frog", name: "奶蛙", subtitle: "挤嗓颤音", art: 15,
               patch: Patch(pitch: 5.2, tone: 0.18, drive: 0.09, formant: -2.6, nasal: 0.90, growl: 0.36, wobble: 0.95)),
         Voice(id: "xiongda", name: "熊大", subtitle: "厚实胸腔", art: 16,
-              patch: Patch(pitch: -3.2, tone: -0.27, drive: 0.14, formant: -1.8, nasal: 0.17, growl: 0.34, wobble: 0.13)),
+              patch: Patch(pitch: -3.2, tone: -0.27, drive: 0.14, formant: -1.8, nasal: 0.17, growl: 0.31, wobble: 0.08, tail: -0.36)),
         Voice(id: "guangtouqiang", name: "光头强", subtitle: "急促沙嗓", art: 17,
               patch: Patch(pitch: 0.6, tone: 0.32, drive: 0.21, formant: 1.4, nasal: 0.55, breath: 0.12, growl: 0.42, wobble: 0.42)),
         Voice(id: "lanyangyang", name: "懒羊羊", subtitle: "慵懒绵音", art: 18,

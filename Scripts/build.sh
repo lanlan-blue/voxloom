@@ -52,4 +52,5 @@ codesign --verify --strict --all-architectures "$work/unpacked/VoxLoom.app/Conte
 if [[ -e dist/VoxLoom.app ]]; then mv dist/VoxLoom.app "$work/old.app"; fi
 mv "$app" dist/VoxLoom.app
 mv "$work/VoxLoom-macOS.zip" dist/VoxLoom-macOS.zip
+(cd dist && shasum -a 256 VoxLoom-macOS.zip VoxLoomCable.pkg > SHA256SUMS.txt)
 echo "Built dist/VoxLoom.app and dist/VoxLoom-macOS.zip"

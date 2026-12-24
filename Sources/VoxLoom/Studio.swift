@@ -13,7 +13,7 @@ enum SectionTab: String, CaseIterable {
 }
 
 enum Filter: String, CaseIterable { case all = "全部", cartoon = "动漫", people = "人声", effects = "经典", liked = "收藏", mine = "自定义" }
-enum Panel: String, Identifiable { case routing, shortcuts, save, match, neural; var id: String { rawValue } }
+enum Panel: String, Identifiable { case routing, shortcuts, save, match, neural, sample; var id: String { rawValue } }
 enum Audition: String, CaseIterable { case line = "角色台词", compare = "同句对比", local = "我的音频" }
 enum Listen: Equatable { case demo, file(Bool), pad(Int) }
 
@@ -38,7 +38,7 @@ final class Studio: ObservableObject {
         min(5, max(-5, (120 * log2(190 / hz)).rounded() / 10))
     }
     func preset(_ item: Voice) -> Patch {
-        if let ai = ai(for: item), item.subtitle != "CUSTOM" { return ai.tuning }
+        if let ai = ai(for: item), item.subtitle != "CUSTOM" { return ai.tuning(for: aiMode) }
         var current = item.patch
         if adjustment != 0, item.art >= 12, item.subtitle != "CUSTOM" {
             let pitch = min(12, max(-12, current.pitch + adjustment))
@@ -53,6 +53,17 @@ final class Studio: ObservableObject {
     }
     @Published private(set) var latencyMS = 0
     private var neuralSession: NeuralSession?
+    @Published private(set) var aiMode = NeuralMode(rawValue: UserDefaults.standard.integer(forKey: "neuralMode"))
+        ?? .conversation
+
+    func setAIMode(_ next: NeuralMode) {
+        guard !pending, !active, next != aiMode else { return }
+        stopPlayback()
+        let followsPreset = patch == preset(voice)
+        aiMode = next
+        if followsPreset { patch = preset(voice) }
+        UserDefaults.standard.set(next.rawValue, forKey: "neuralMode")
+    }
 
     var neural: NeuralVoice? { ai(for: voice) }
     func ai(for item: Voice) -> NeuralVoice? { disabledAI.contains(item.id) ? nil : profiles[item.id] }
@@ -137,6 +148,7 @@ final class Studio: ObservableObject {
 
     private let live = LiveAudio()
     private var player: AVAudioPlayer?
+    private var previewDevice: SoundDevice?
     private var ticks = 0
     private var launchID = UUID()
     private var previewTask: Task<Void, Never>?
@@ -177,15 +189,8 @@ final class Studio: ObservableObject {
         guard !pending else { return }
         if active && next.id != voice.id {
             if let session = neuralSession, let target = ai(for: next) {
-                let id = launchID
-                pending = true
-                Task {
-                    defer { if id == launchID { pending = false } }
-                    do {
-                        try await Task.detached(priority: .userInitiated) { try session.replace(target) }.value
-                        if id == launchID { activate(next) }
-                    } catch { if id == launchID { report(error) } }
-                }
+                session.replace(target)
+                activate(next)
                 return
             }
             if (neuralSession != nil) != (ai(for: next) != nil) {
@@ -245,6 +250,9 @@ final class Studio: ObservableObject {
         ticks += 1
         if let player, let playback {
             if !player.isPlaying { stopPlayback() }
+            else if previewDevice?.id != LiveAudio.defaultOutputID || player.currentDevice != previewDevice?.uid {
+                stopForOutputChange()
+            }
             else {
                 player.updateMeters()
                 outputMeter = pow(10, player.peakPower(forChannel: 0) / 20)
@@ -258,7 +266,9 @@ final class Studio: ObservableObject {
             outputMeter = max(levels.output, outputMeter * 0.82)
             if ticks % 24 == 0 {
                 if let session = neuralSession {
-                    latencyMS = Int(((session.delay + live.processorLatency) * 1000).rounded())
+                    let effect = params
+                    let shifted = effect.mix > 0 && (effect.pitch != 0 || effect.wobble > 0 || effect.tail != 0 || effect.robot > 0)
+                    latencyMS = Int(((session.delay + live.processorLatency) * 1000).rounded()) + (shifted ? 27 : 0)
                 }
                 do { try live.checkHealth() }
                 catch { stop(); refresh(); report(error) }
@@ -284,9 +294,9 @@ final class Studio: ObservableObject {
                 return
             }
             do {
-                let profile = neural
+                let profile = neural, processing = aiMode
                 let session = try await Task.detached(priority: .userInitiated) {
-                    try profile.map { try NeuralSession($0, rate: input.sampleRate) }
+                    try profile.map { try NeuralSession($0, rate: input.sampleRate, mode: processing) }
                 }.value
                 guard launchID == id else { return }
                 try live.start(input: input, output: cable, monitor: monitoring ? monitor : nil,
@@ -351,10 +361,16 @@ final class Studio: ObservableObject {
         previewTask = nil
         player?.stop()
         player = nil
+        previewDevice = nil
         playback = nil
         preparing = false
         progress = 0
         if !active { outputMeter = 0 }
+    }
+
+    private func stopForOutputChange() {
+        stopPlayback()
+        notice = Notice(title: "试听已停止", message: "系统输出设备已改变。请确认耳机或扬声器后重新试听。")
     }
 
     func trigger(_ index: Int) {
@@ -375,7 +391,7 @@ final class Studio: ObservableObject {
         stopPlayback()
         if toggle && (mode == .demo || mode == .file(true) || mode == .file(false)) { return }
         let outputID = LiveAudio.defaultOutputID
-        guard LiveAudio.devices().contains(where: { $0.id == outputID && !$0.isVirtual }) else {
+        guard let output = LiveAudio.devices().first(where: { $0.id == outputID && $0.hasOutput && !$0.isVirtual }) else {
             notice = Notice(title: "请切换系统输出", message: "试听使用系统扬声器。请先将系统声音输出切换到耳机或内建扬声器，以免把试听发送到虚拟声卡。")
             return
         }
@@ -386,19 +402,28 @@ final class Studio: ObservableObject {
         let script = audition == .line ? voice.performance : Performance.comparison
         let settings = params
         let basePitch = preset(voice).pitch
-        let profile = neural
+        let profile = neural, processing = aiMode
         let directory = scratch
         previewTask = Task {
             let work = Task.detached(priority: .userInitiated) {
-                try Self.previewData(mode, source: source, settings: settings, directory: directory, script: script, basePitch: basePitch, neural: profile)
+                try Self.previewData(mode, source: source, settings: settings, directory: directory, script: script, basePitch: basePitch, neural: profile, modeAI: processing)
             }
             do {
                 let data = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
                 guard request == sequence else { return }
                 let clip = try AVAudioPlayer(data: data)
+                // Pin playback to the physical UID so a default-device switch
+                // cannot redirect a dry preview between UI ticks.
+                guard LiveAudio.devices().contains(output), LiveAudio.defaultOutputID == output.id else {
+                    stopForOutputChange()
+                    return
+                }
+                clip.currentDevice = output.uid
+                guard clip.currentDevice == output.uid else { stopForOutputChange(); return }
                 clip.isMeteringEnabled = true
                 guard clip.play() else { throw CocoaError(.fileReadUnknown) }
                 preparing = false
+                previewDevice = output
                 player = clip
             } catch {
                 guard request == sequence else { return }
@@ -409,7 +434,8 @@ final class Studio: ObservableObject {
     }
 
     nonisolated static func previewData(_ mode: Listen, source: URL?, settings: VLParams, directory: URL,
-                                        script: Performance, basePitch: Float, neural: NeuralVoice? = nil) throws -> Data {
+                                        script: Performance, basePitch: Float, neural: NeuralVoice? = nil,
+                                        modeAI: NeuralMode = .quality) throws -> Data {
         try Task.checkCancellation()
         var sourceURL: URL
         var config = settings
@@ -448,7 +474,7 @@ final class Studio: ObservableObject {
         }
         try Task.checkCancellation()
         try Offline.render(from: sourceURL, to: target, params: config, limit: 15,
-                           neural: mode == .file(false) ? nil : neural)
+                           neural: mode == .file(false) ? nil : neural, mode: modeAI)
         return try Data(contentsOf: target)
     }
 
@@ -462,6 +488,26 @@ final class Studio: ObservableObject {
         guard process.terminationStatus == 0 else {
             throw NSError(domain: "VoxLoom", code: 1, userInfo: [NSLocalizedDescriptionKey: "请先在系统的朗读设置中安装中文语音 Tingting，或在「文件变声」中试听自己的音频。"])
         }
+    }
+
+    // A user-initiated dry take is scoped to this window. Its path is never
+    // persisted, published on the cable or used to register a voice.
+    private(set) var take: URL?
+    func makeTakeURL() throws -> URL {
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        let directory = scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        return directory.appendingPathComponent("试说.wav")
+    }
+
+    func replaceTake(_ url: URL?) {
+        if let old = take, old != url {
+            if auditionFile == old { audition = .line; auditionFile = nil }
+            try? FileManager.default.removeItem(at: old)
+        }
+        take = url
+        if let url { useRecording(url) }
     }
 
     func useRecording(_ url: URL) {
@@ -507,12 +553,12 @@ final class Studio: ObservableObject {
         if exporting { exportTask?.cancel(); return }
         guard let file, let url = destination(file.deletingPathExtension().lastPathComponent + "-" + voice.name) else { return }
         let config = params
-        let profile = neural
+        let profile = neural, processing = aiMode
         exporting = true
         exportTask = Task {
             defer { exporting = false }
             let job = Task.detached(priority: .userInitiated) {
-                try Offline.render(from: file, to: url, params: config, neural: profile)
+                try Offline.render(from: file, to: url, params: config, neural: profile, mode: processing)
             }
             do {
                 try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
@@ -531,6 +577,7 @@ final class Studio: ObservableObject {
         stop()
         stopPlayback()
         exportTask?.cancel()
+        replaceTake(nil)
         try? FileManager.default.removeItem(at: scratch)
     }
 }

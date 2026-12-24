@@ -24,6 +24,7 @@ typedef struct {
     float breath;  // envelope-shaped air
     float growl;   // gravel and subharmonic
     float wobble;  // pitch animation
+    float tail;    // syllable release pitch bend, [-1, 1] down to up
 } VLParams;
 
 // Allocate once, outside the render thread. Returns NULL on failure or

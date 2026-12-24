@@ -52,7 +52,7 @@ import VoxDSP
     #expect(p.pitch == -3 && p.tone == 0.21 && p.robot == 0.12)
     #expect(p.radio == 0.85 && p.reverb == 0.1 && p.echo == 0.14)
     #expect(p.drive == 0.17 && p.mix == 0.93 && p.gate == 0.22)
-    #expect([p.formant, p.nasal, p.breath, p.growl, p.wobble] == [0, 0, 0, 0, 0])
+    #expect([p.formant, p.nasal, p.breath, p.growl, p.wobble, p.tail] == [0, 0, 0, 0, 0, 0])
 }
 
 @Test func characterControlsSurviveSaveAndReachDSP() throws {
@@ -63,6 +63,7 @@ import VoxDSP
     patch.breath = 0.16
     patch.growl = 0.32
     patch.wobble = 0.51
+    patch.tail = -0.39
     patch.mix = 0.94
     patch.gate = 0.12
     let custom = base.customized("会唱歌的小熊", patch: patch)
@@ -73,7 +74,7 @@ import VoxDSP
     let saved = try #require(restored.first)
     let p = saved.patch.parameters(gain: 1.25)
     #expect(p.formant == -3.4 && p.nasal == 0.67 && p.breath == 0.16)
-    #expect(p.growl == 0.32 && p.wobble == 0.51)
+    #expect(p.growl == 0.32 && p.wobble == 0.51 && p.tail == -0.39)
     #expect(p.mix == 0.94 && p.gate == 0.12 && p.gain == 1.25)
     let bypass = saved.patch.parameters(gain: 0.75, enabled: false)
     #expect(bypass.mix == 0 && bypass.gate == 0 && bypass.gain == 0.75)
@@ -92,7 +93,8 @@ import VoxDSP
     }
 }
 
-@Test func wobbleAloneFlushesDelayedVoiceWithoutExtendingBypass() throws {
+@Test(arguments: [true, false])
+func pitchContoursFlushDelayedVoiceWithoutExtendingBypass(useTail: Bool) throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -101,8 +103,8 @@ import VoxDSP
     try Pad.sound(0, gain: 0.8).write(to: source)
     let clean = try #require(Voice.bank.first { $0.id == "clean" })
     var patch = clean.patch
-    patch.wobble = 0.75
-    // End the 48 kHz input while the chime is still ringing. With wobble,
+    if useTail { patch.tail = -0.75 } else { patch.wobble = 0.75 }
+    // End the 48 kHz input while the chime is still ringing. With either contour,
     // the pitch shifter has pending audio even though pitch itself is zero.
     try Offline.render(from: source, to: output, params: patch.parameters(), limit: 0.1)
     try autoreleasepool {

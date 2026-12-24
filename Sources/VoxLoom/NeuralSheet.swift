@@ -25,12 +25,29 @@ struct NeuralSheet: View {
                 Toggle("启用", isOn: Binding(get: { s.neural != nil }, set: { s.useAI($0) }))
                     .toggleStyle(.switch).fixedSize().disabled(link == nil || working != nil)
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("AI 模式", selection: Binding(get: { s.aiMode }, set: { s.setAIMode($0) })) {
+                    ForEach(NeuralMode.allCases, id: \.rawValue) { mode in Text(mode.name).tag(mode) }
+                }.pickerStyle(.segmented)
+                Text(s.aiMode == .conversation ? "40 毫秒分块，适合连麦。所有 AI 角色共用这项设置。" :
+                        "120 毫秒分块，声音更连贯，适合录音。所有 AI 角色共用这项设置。")
+                    .face(12).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
+            }
             if let link {
                 HStack {
                     Label(link.source, systemImage: "waveform")
                     Spacer()
                     Text("参考约 \(Int(link.referenceHz.rounded())) Hz").foregroundColor(.soft)
                 }.face(13, .medium).padding(14).tile(Color(0xece7ff))
+            }
+            if let style = NeuralVoice.Style(rawValue: s.voice.id), let link {
+                Toggle("早期动画调音", isOn: Binding(get: { link.style == style }, set: { on in
+                    var next = link
+                    next.style = on ? style : nil
+                    do { try s.linkAI(next, to: s.voice) }
+                    catch { self.error = error.localizedDescription }
+                })).toggleStyle(.switch).face(13, .medium).disabled(working != nil || s.neural == nil)
+                    .help("套用该角色的音高、共振和尾音。只改变后期，不改变咬字或口音。")
             }
             Text("给当前角色绑定一段有权使用的单人说话声。开麦后，AI 会把你说的话转换成参考声线，再送到虚拟声卡、耳返和录音。")
                 .face(13).fixedSize(horizontal: false, vertical: true)
@@ -55,7 +72,7 @@ struct NeuralSheet: View {
                 Text("首次导入会从 Hugging Face 下载约 387 MB 的声线提取模型（WavLM + ECAPA，CC BY-SA 3.0）。音频不会上传。")
                     .foregroundColor(.soft).face(12).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("只保存本机音色特征，不保存参考音频。处理通常滞后约 0.4 秒，建议戴耳机测试。")
+                Text("只保存本机音色特征，不保存参考音频。建议戴耳机测试，以免扬声器回授。")
                     .foregroundColor(.soft).face(12).fixedSize(horizontal: false, vertical: true)
             }
             if working == nil && (!ready || !error.isEmpty) {
@@ -122,8 +139,9 @@ struct NeuralSheet: View {
                 try Task.checkCancellation()
                 status = "正在本机提取音色…"
                 let task = Task.detached(priority: .userInitiated) { try files.register(audio: reference) }
-                let voice = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+                var voice = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
                 try Task.checkCancellation()
+                voice.style = link?.style
                 try s.linkAI(voice, to: item)
                 s.panel = nil
             } catch {

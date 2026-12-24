@@ -21,7 +21,8 @@ public enum Offline {
     /// The optional limit applies to input audio, in seconds. Effects can
     /// ring out after that point. Run this synchronous method off the UI thread.
     public static func render(from source: URL, to destination: URL,
-                              params: VLParams, limit: Double? = nil, neural: NeuralVoice? = nil) throws {
+                              params: VLParams, limit: Double? = nil, neural: NeuralVoice? = nil,
+                              mode: NeuralMode = .quality) throws {
         try Task.checkCancellation()
         guard source.isFileURL && destination.isFileURL else { throw Failure.unsupported }
         guard !sameFile(source, destination) else { throw Failure.sameFile }
@@ -33,7 +34,7 @@ public enum Offline {
             .appendingPathComponent(".voxloom-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: temp) }
         try autoreleasepool {
-            try convert(source: source, temp: temp, params: params, limit: limit, neural: neural)
+            try convert(source: source, temp: temp, params: params, limit: limit, neural: neural, mode: mode)
         }
         try Task.checkCancellation()
         guard !sameFile(source, destination) else { throw Failure.sameFile }
@@ -49,13 +50,14 @@ public enum Offline {
             first.st_dev == second.st_dev && first.st_ino == second.st_ino
     }
 
-    private static func convert(source: URL, temp: URL, params: VLParams, limit: Double?, neural: NeuralVoice?) throws {
+    private static func convert(source: URL, temp: URL, params: VLParams, limit: Double?,
+                                neural: NeuralVoice?, mode: NeuralMode) throws {
         let reader = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32,
                                      interleaved: false)
         let format = reader.processingFormat
         let rate = format.sampleRate
         let channels = Int(format.channelCount)
-        let engine = try neural.map { try NeuralEngine(voice: $0, rate: rate) }
+        let engine = try neural.map { try NeuralEngine(voice: $0, rate: rate, mode: mode) }
         let chunk = AVAudioFrameCount(engine?.blockFrames ?? 4096)
         guard channels > 0, let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk),
               let processor = vl_create(rate) else { throw Failure.unsupported }
@@ -125,7 +127,7 @@ public enum Offline {
         // Flush delayed pitch grains and stop once a complete echo period
         // stays below -80 dBFS. A hard bound also limits pathological tails.
         let character = params.formant != 0 || params.nasal > 0 || params.breath > 0 ||
-            params.growl > 0 || params.wobble > 0
+            params.growl > 0 || params.wobble > 0 || params.tail != 0
         var seconds = params.pitch != 0 || params.robot > 0 || character ? 0.1 : 0
         if params.echo > 0 { seconds += 6 }
         if params.reverb > 0 { seconds += 3 }

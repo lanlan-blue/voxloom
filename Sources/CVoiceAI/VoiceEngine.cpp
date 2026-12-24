@@ -17,7 +17,13 @@
 
 namespace {
 using Buffer = std::vector<float>;
-constexpr int hop = 640, delayBlocks = 8, fft = 400, stride = 160;
+constexpr int hop = 640, fft = 400, stride = 160;
+// ASR ticks 5, 9 and 13 provide 100 + 120 + 120 ms of PCM. At the end
+// of tick 16 we need 640 ms. The same shortage recurs every 12 ticks.
+// Preload exactly 300 ms, without rounding up to a whole 40 ms block.
+// With ASR80, the first DiT40 chunk gives 20 ms at tick 3; tick 4
+// cannot decode again yet. This needs 160 - 20 = 140 ms of padding.
+constexpr int qualityPadding = 30 * stride, callPadding = 14 * stride;
 constexpr double pi = 3.14159265358979323846;
 
 void check(bool condition, const char *message) {
@@ -139,28 +145,43 @@ void validate(const float *v) {
 } // namespace
 
 struct VLNeural {
+    const int preroll, chunk, step;
     Rate down, up;
     Graph feature, asr, memory, flow, vocoder;
     Buffer speaker, keys, values;
     Buffer samples = Buffer(240 + hop), frames = Buffer(4*fft), fb;
-    Buffer attention = Buffer(6*4*8*128), cnn = Buffer(6*256*8), prev, content;
-    int64_t offset = 8, context = 8, position = 0;
+    Buffer attention, cnn = Buffer(6*256*8), prev, content;
+    int64_t offset, context, position = 0;
     std::array<Buffer,8> kv;
-    Buffer noiseTail, melTail, waveTail, audio = Buffer(delayBlocks*hop);
+    Buffer noiseTail, melTail, waveTail, audio = Buffer(preroll);
     std::mt19937 rng{32719};
     std::normal_distribution<float> gaussian;
-    std::array<float, delayBlocks + 3> peaks{};
+    Buffer peaks = Buffer(preroll/hop + 4);
     float gain = 0;
 
-    VLNeural(Ort::Env &env, const std::string &root, int block, const float *target)
-        : down(block,hop), up(hop,block), feature(env,root+"/fbank.onnx"),
-          asr(env,root+"/asr.int8.onnx"), memory(env,root+"/gtm.onnx"),
-          flow(env,root+"/dit.int8.onnx"), vocoder(env,root+"/vocos.int8.onnx"),
-          speaker(target, target+256) {
-        memory.add(speaker.data(), {1,256});
+    VLNeural(Ort::Env &env, const std::string &root, int block, const float *target, bool call)
+        : preroll(call ? callPadding : qualityPadding), chunk(call ? 4 : 12), step(call ? 8 : 16),
+          down(block,hop), up(hop,block), feature(env,root+"/fbank.onnx"),
+          asr(env,root+(call ? "/asr80.int8.onnx" : "/asr.int8.onnx")),
+          memory(env,root+(call ? "/gtm40.onnx" : "/gtm.onnx")),
+          flow(env,root+(call ? "/dit40.int8.onnx" : "/dit.int8.onnx")),
+          vocoder(env,root+"/vocos.int8.onnx"),
+          attention(6*4*(step/2)*128), offset(step/2), context(step/2) {
+        retarget(target);
+    }
+
+    void retarget(const float *target) {
+        validate(target);
+        Buffer next(target, target+256);
+        memory.add(next.data(), {1,256});
         auto m = memory.run();
         check(m.size()==2 && m[0].size()==8192 && m[1].size()==8192, "音色记忆维度有误。");
+        speaker.swap(next);
         keys.swap(m[0]); values.swap(m[1]);
+        // Drop only speaker-conditioned attention. The ASR, waveform overlap,
+        // output queue and gate share a continuous sample clock across switches.
+        for (auto &k : kv) k.clear();
+        position = 0;
     }
 
     void encode() {
@@ -171,22 +192,22 @@ struct VLNeural {
         auto f = feature.run();
         check(f.at(0).size()==320, "声学特征维度有误。");
         append(fb,f[0]);
-        if (fb.size() < 19*80) return;
-        if (offset >= 4000) offset = 8;
-        asr.add(fb.data(), {1,19,80});
+        if (fb.size() < size_t(step+3)*80) return;
+        if (offset >= 4000) offset = context;
+        asr.add(fb.data(), {1,step+3,80});
         asr.scalar(offset); asr.scalar(context);
-        asr.add(attention.data(), {6,4,8,128});
+        asr.add(attention.data(), {6,4,context,128});
         asr.add(cnn.data(), {6,1,256,8});
         auto bn = asr.run();
-        check(bn.size()==3 && bn[0].size()==4*256 && bn[1].size()==attention.size()
+        check(bn.size()==3 && bn[0].size()==size_t(step/4)*256 && bn[1].size()==attention.size()
               && bn[2].size()==cnn.size(), "语音编码器维度有误。");
-        attention.swap(bn[1]); cnn.swap(bn[2]); offset+=4;
-        consume(fb,16*80);
+        attention.swap(bn[1]); cnn.swap(bn[2]); offset+=step/4;
+        consume(fb,step*80);
         append(prev,bn[0]);
-        // Interpolate 4 new BN frames (plus previous boundary) to 16 DiT frames.
+        // Interpolate the 2 or 4 new content frames, including the previous boundary.
         int last = int(prev.size()/256)-1;
-        for (int i=1; i<=16; ++i) {
-            float p = i*last/16.f;
+        for (int i=1; i<=step; ++i) {
+            float p = float(i*last)/step;
             int a = std::min(int(p),last-1)*256;
             float w = p-a/256;
             for (int j=0; j<256; ++j)
@@ -200,15 +221,16 @@ struct VLNeural {
             position = 0;
             for (auto &k : kv) k.clear();
         }
-        Buffer x(16*80);
+        const int window = chunk + 4;
+        Buffer x(window*80);
         for (auto &n : x) n = gaussian(rng);
         std::copy(noiseTail.begin(),noiseTail.end(),x.begin());
         noiseTail.assign(x.end()-4*80,x.end());
         constexpr int steps = 3;
         for (int i=0; i<steps; ++i) {
             float t = 1 - float(i)/steps, r = std::max(0.f, t-1.f/steps);
-            flow.add(x.data(),{1,16,80}); flow.add(&t,{1}); flow.add(&r,{1});
-            flow.add(content.data(),{1,16,256});
+            flow.add(x.data(),{1,window,80}); flow.add(&t,{1}); flow.add(&r,{1});
+            flow.add(content.data(),{1,window,256});
             flow.add(speaker.data(),{1,256});
             flow.add(keys.data(),{1,32,256}); flow.add(values.data(),{1,32,256});
             flow.scalar(position);
@@ -221,14 +243,14 @@ struct VLNeural {
                 kv[j].swap(next[j+1]);
             }
         }
-        position+=12;
-        consume(content,12*256);
+        position+=chunk;
+        consume(content,chunk*256);
         // Vocos drops one frame. Preserve two mel frames and blend ten ms of PCM.
-        int padding = melTail.empty() ? 0 : 2, n = 12+padding;
+        int padding = melTail.empty() ? 0 : 2, n = chunk+padding;
         Buffer mel(80*n);
         for (int k=0; k<80; ++k) {
             for (int i=0; i<padding; ++i) mel[k*n+i] = melTail[k*2+i];
-            for (int i=0; i<12; ++i) mel[k*n+i+padding] = .5f*(1+x[i*80+k]);
+            for (int i=0; i<chunk; ++i) mel[k*n+i+padding] = .5f*(1+x[i*80+k]);
         }
         melTail.resize(160);
         for (int k=0; k<80; ++k) std::copy_n(&mel[(k+1)*n-2],2,&melTail[k*2]);
@@ -252,13 +274,19 @@ struct VLNeural {
         encode();
         // A 160 ms encoder produces four 120 ms decoder windows every
         // three runs. Carry the extra window to the next 40 ms worker tick.
-        if (content.size()>=16*256) synthesize();
+        if (content.size()>=size_t(chunk+4)*256) synthesize();
         check(audio.size()>=hop && audio.size()<12*hop, "流式输出不同步。");
-        float peak = *std::max_element(peaks.begin(),peaks.begin()+4);
-        float target = std::clamp((peak-.0007f)*500.f,0.f,1.f);
-        for (int i=0; i<hop; ++i) {
-            gain += (target-gain)*(target>gain ? .02f : .005f);
-            audio[i] *= gain;
+        // Align the gate to the original input blocks. The PCM queue starts
+        // halfway through a block, so the peak window advances mid-tick.
+        const int split = preroll % hop;
+        for (int part=0; part<2; ++part) {
+            const auto begin = peaks.begin()+part;
+            float peak = *std::max_element(begin,begin+4);
+            float target = std::clamp((peak-.0007f)*500.f,0.f,1.f);
+            for (int i=part ? split : 0; i<(part ? hop : split); ++i) {
+                gain += (target-gain)*(target>gain ? .02f : .005f);
+                audio[i] *= gain;
+            }
         }
         up.run(audio.data(),output);
         consume(audio,hop);
@@ -288,16 +316,24 @@ int vlai_embed(const char *runtime, const char *encoder, const float *pcm, int c
     } VL_CATCH(0)
 }
 VLNeural *vlai_open(const char *runtime, const char *dir, int block, const float *embedding, char *error) {
+    return vlai_open_mode(runtime,dir,block,embedding,120,error);
+}
+VLNeural *vlai_open_mode(const char *runtime, const char *dir, int block, const float *embedding,
+                         int chunkMs, char *error) {
     try {
+        check(chunkMs==40 || chunkMs==120, "不支持的 AI 模式。");
         check(block>=320 && block<=7680, "AI 模式支持 8–192 kHz 采样率。");
         validate(embedding);
-        return new VLNeural(environment(runtime),dir,block,embedding);
+        return new VLNeural(environment(runtime),dir,block,embedding,chunkMs==40);
     } VL_CATCH(nullptr)
+}
+int vlai_retarget(VLNeural *s, const float *target, char *error) {
+    try { s->retarget(target); return 1; } VL_CATCH(0)
 }
 int vlai_process(VLNeural *s, const float *input, float *output, char *error) {
     try { s->process(input,output); return 1; } VL_CATCH(0)
 }
 int vlai_delay(const VLNeural *s) {
-    return int(std::round((delayBlocks*hop+240+s->up.radius)*double(s->up.target)/hop)) + s->down.radius;
+    return int(std::round((s->preroll+240+s->up.radius)*double(s->up.target)/hop)) + s->down.radius;
 }
 void vlai_close(VLNeural *s) { delete s; }

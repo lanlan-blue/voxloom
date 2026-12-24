@@ -30,16 +30,16 @@ public struct Performance: Sendable {
     private static let prairie = "https://tv.cctv.com/2016/07/20/VIDEjz9FEgKE5QRXH8Md4Prb160720.shtml"
     private static let guide = "https://github.com/lanlan-blue/voxloom/blob/main/docs/VoiceReferences.md"
     static let catalog: [String: Performance] = [
-        "xionger": Performance("熊大，俺就尝了一小口，咋一罐蜂蜜都没了呀？", 175, 240,
-            "「俺」字拖一拍，后半句加快，最后的「呀」往上挑。", "熊出没 二熊 熊2 憨憨 狗熊 东北", demo("male_xionger")),
+        "xionger": Performance("熊大！俺饿啦！你瞅瞅，俺的蜂蜜咋没了呀？", 188, 240,
+            "「熊大」喊长点儿，「俺」带点鼻音。放轻最后的「呀」，让尾音往上走。", "熊出没 二熊 熊2 憨憨 狗熊 东北", forest),
         "nailong": Performance("等等！这颗小星星，怎么吃起来像蛋黄呀？", 191, 375,
             "圆起嘴说短句，停半拍再突然拔高。太尖时把共振峰往左移。", "小七 黄龙 恐龙 奶隆", "https://www.bilibili.com/bangumi/play/ep478767"),
         "naiwa": Performance("嘘，小兔子睡着啦。我们轻轻地走，好不好？", 149, 330,
             "轻声起句，放慢咬字。把最后两个字说得又轻又短。", "奶气萌娃 呆萌奶娃 萌宝 宝宝 婴儿 小孩 童音 奶音", demo("male_naiqimengwa")),
         "naiwa-frog": Performance("呱？我刚学会游泳，荷叶就飘走啦！", 201, 277,
             "把元音说扁一点，断开每个笑音，尾字由低往高滑。", "蛙蛙 青蛙 奶呱", "https://www.bilibili.com/video/BV1oNwbzbEuA/"),
-        "xiongda": Performance("都别慌，咱们先把林子里的脚印找出来。", 167, 150,
-            "发音靠后，把每句的第一个字咬实，尾音压稳。", "熊出没 大熊 狗熊", forest),
+        "xiongda": Performance("熊二！你搁这儿瞅啥呢？光头强又来砍树了！", 198, 160,
+            "「熊二」两个字咬实，「搁这儿」连读。后半句加快，最后一个字下压。", "熊出没 大熊 狗熊 东北", forest),
         "guangtouqiang": Performance("哎呀，刚修好的小货车，轮子又去哪儿了？", 212, 185,
             "先叹气，后半句连起来说，重音落在问句末尾。", "熊出没 强哥 伐木工", forest),
         "lanyangyang": Performance("再睡五分钟，蛋糕来了记得叫醒我哦。", 146, 250,

@@ -31,6 +31,15 @@ without further changes. They are fbank.onnx, asr.int8.onnx, gtm.onnx,
 dit.int8.onnx and vocos.int8.onnx.
 https://huggingface.co/kiarina/MeanVC2-ONNX/tree/2db97430c6e315a819daa30e255e14615205a3d1
 
+VoxLoom also exports the short-chunk ASLP-lab/MeanVC2 checkpoints from
+https://huggingface.co/ASLP-lab/MeanVC2/tree/39cdd19522fe896c227da691314d9a0e3b995486
+under Apache 2.0, using the modules from kiarina's exporter credited above.
+The parameters have not been retrained. fastu2pp_80ms.pt is exported as
+asr80.int8.onnx. meanvc2_40ms_40ms.safetensors produces gtm40.onnx
+and dit40.int8.onnx. MatMul and Gemm weights are quantized per-channel
+for ASR and DiT. The two presets use the same fbank and vocoder.
+https://github.com/lanlan-blue/voxloom/tree/cd3ce11a9afcd0ece40deb1d683fba020bf38702
+
 The separate, optional Microsoft UniSpeech speaker encoder uses CC BY-SA
 3.0 and is excluded from the app bundle. Its attribution and license are
 included for people who obtain it separately to register reference voices.

@@ -99,7 +99,24 @@ struct Inspector: View {
                     .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1.5))
                 VStack(alignment: .leading, spacing: 3) {
                     if s.neural != nil {
-                        Text("AI · MeanVC2").face(11, .bold).tracking(0.6).foregroundStyle(Color.mintGlow)
+                        Menu {
+                            ForEach(NeuralMode.allCases, id: \.rawValue) { mode in
+                                Button {
+                                    s.setAIMode(mode)
+                                } label: {
+                                    if mode == s.aiMode { Label(mode.name, systemImage: "checkmark") }
+                                    else { Text(mode.name) }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("AI · " + s.aiMode.name).lineLimit(1)
+                                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                            }.face(12, .bold).foregroundStyle(Color.mintGlow)
+                        }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Color.mintGlow).accentColor(Color.mintGlow)
+                        .disabled(s.active || s.pending)
+                        .help(s.active ? "请停麦后切换 AI 模式" : "MeanVC2 · 切换所有 AI 声线的通话与音质模式")
                     } else {
                         Text((s.voice.art >= 12 && s.voice.subtitle != "CUSTOM" ? "拟声 · " : "") + s.voice.subtitle)
                             .face(11, .semibold).tracking(0.6).foregroundStyle(Color.lavender).lineLimit(1)
@@ -118,6 +135,7 @@ struct Inspector: View {
                     Label(s.pending ? "切换中" : (s.latencyMS > 0 ? "约 \(s.latencyMS) ms" : "实时"), systemImage: "waveform")
                         .face(12, .bold).foregroundStyle(Color.mintGlow)
                         .padding(.horizontal, 11).frame(height: 32).tile(.white.opacity(0.12), 18)
+                        .help("估算模型、缓冲与后期耗时，不含设备和通话软件延迟。")
                 } else {
                     Button { s.preview(.demo) } label: {
                         Label(s.playback == .demo ? (s.preparing ? "准备中" : "停止") : "试听",
@@ -137,7 +155,6 @@ struct Inspector: View {
                             } else { s.audition = option }
                         } label: {
                             HStack(spacing: 4) {
-                                if option == .local { Image(systemName: "folder") }
                                 Text(option.rawValue)
                             }.face(12, .semibold).frame(maxWidth: .infinity, minHeight: 25)
                                 .foregroundColor(s.audition == option ? .white : .white.opacity(0.62))
@@ -145,6 +162,16 @@ struct Inspector: View {
                         }.help(option == .local ? (s.auditionFile?.lastPathComponent ?? "选择本机音频") + " · 再点可更换" :
                             option == .line ? s.voice.performance.line : Performance.comparison.line)
                     }
+                    Button {
+                        s.stopPlayback()
+                        s.refresh()
+                        s.panel = .sample
+                    } label: {
+                        Label("试说", systemImage: "mic.fill")
+                            .face(12, .semibold).foregroundColor(.mintGlow)
+                            .frame(width: 58, height: 25).tile(.white.opacity(0.08), 7)
+                    }.disabled(s.pending)
+                        .help("录一句自己的声音，换角色听效果。仅在本机临时保存。")
                 }.padding(3).tile(.black.opacity(0.13), 10).padding(.top, 12)
             }
             Contour(level: s.outputMeter, active: s.active || s.playback != nil, seed: s.voice.art)
@@ -167,7 +194,7 @@ struct Inspector: View {
                         .face(12).foregroundColor(.white.opacity(0.72)).padding(.bottom, 11)
                 }
             }.overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.12)).frame(height: 1) }
-            VStack(spacing: 6) {
+            VStack(spacing: pane == "声线" ? 3 : 6) {
                 if pane == "声线" {
                     Fader(title: "音高", value: $s.patch.pitch, range: -12...12, unit: "st")
                     Spacer(minLength: 0)
@@ -178,7 +205,10 @@ struct Inspector: View {
                     Spacer(minLength: 0)
                     Fader(title: "气声", value: $s.patch.breath)
                     Spacer(minLength: 0)
-                    Fader(title: "语调起伏", value: $s.patch.wobble, accent: Color.mintGlow)
+                    Fader(title: "语调起伏", value: $s.patch.wobble)
+                    Spacer(minLength: 0)
+                    Fader(title: "尾音走向", value: $s.patch.tail, range: -1...1, accent: Color.mintGlow)
+                        .help("声音变轻时，向左压低尾音，向右上挑。咬字和方言仍由你控制。")
                 } else if pane == "效果" {
                     Fader(title: "机械感", value: $s.patch.robot)
                     Spacer(minLength: 0)

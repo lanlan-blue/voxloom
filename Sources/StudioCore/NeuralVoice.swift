@@ -12,6 +12,13 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
     public let vector: [Float]
     public let referenceHz: Float
     public let source: String
+
+    /// Optional post-processing, stored separately from the embedding. An
+    /// existing binding or an ordinary import keeps its original sound.
+    public enum Style: String, Codable, Sendable {
+        case xiongda, xionger
+    }
+    public var style: Style?
     public var valid: Bool {
         guard vector.count == 256, referenceHz.isFinite else { return false }
         let power = vector.reduce(Float(0)) { $0 + $1 * $1 }
@@ -25,9 +32,20 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
         if !valid { throw NeuralError("音色特征损坏，请重新导入。") }
     }
 
-    // MeanVC2 already transfers pitch and timbre. Only apply small residual
-    // corrections for the calibrated cartoon profiles; new imports start flat.
-    public var tuning: Patch {
+    public func tuning(for mode: NeuralMode) -> Patch {
+        // The two checkpoints transfer pitch differently. Use less correction
+        // in the short-context model for the higher, nasal voice.
+        let call = mode == .conversation
+        switch style {
+        case .xionger:
+            return Patch(pitch: call ? 1.6 : 1.9, tone: -0.09, drive: 0.04,
+                         formant: call ? -2.6 : -2.8, nasal: 0.72, growl: 0.14, wobble: 0.22, tail: 0.87)
+        case .xiongda:
+            return Patch(pitch: call ? -2.4 : 1.7, tone: 0.10, drive: 0.05,
+                         formant: call ? 1.4 : -1.0, growl: 0.21, tail: -0.36)
+        case nil: break
+        }
+        // Pre-3.1 bindings don't carry a separate style field.
         switch source {
         case "熊二 · 公开合成试听":
             return Patch(pitch: 2.7, tone: -0.05, formant: -1.8, nasal: 0.22, growl: 0.065, wobble: 0.22)
@@ -135,22 +153,38 @@ public struct NeuralFiles: Sendable {
     }
 }
 
+/// The two checkpoints share the speaker encoder and the 40 ms IO clock.
+public enum NeuralMode: Int, CaseIterable, Sendable {
+    case conversation = 40
+    case quality = 120
+
+    public var name: String { self == .conversation ? "通话优先" : "音质优先" }
+}
+
 /// One consumer per stream. All mutable neural context stays on its worker.
 public final class NeuralEngine {
     private let native: OpaquePointer
     public let blockFrames: Int
     public var delayFrames: Int { Int(vlai_delay(native)) }
 
-    public init(voice: NeuralVoice, rate: Double, files: NeuralFiles = .current) throws {
+    public init(voice: NeuralVoice, rate: Double, mode: NeuralMode = .quality, files: NeuralFiles = .current) throws {
         guard voice.valid, (8000...192000).contains(rate) else { throw NeuralError("音色或设备采样率无效。") }
         blockFrames = Int((rate*0.04).rounded())
         var error = [CChar](repeating: 0, count: 512)
-        guard let ptr = vlai_open(files.runtime.path, files.models.path, Int32(blockFrames), voice.vector, &error)
+        guard let ptr = vlai_open_mode(files.runtime.path, files.models.path, Int32(blockFrames),
+                                      voice.vector, Int32(mode.rawValue), &error)
         else { throw NeuralError(String(cString: error)) }
         native = ptr
     }
 
     deinit { vlai_close(native) }
+
+    /// Must run on the same worker as process, never the main/audio threads.
+    public func retarget(_ voice: NeuralVoice) throws {
+        guard voice.valid else { throw NeuralError("音色特征无效，请重新导入。") }
+        var error = [CChar](repeating: 0, count: 512)
+        guard vlai_retarget(native, voice.vector, &error) != 0 else { throw NeuralError(String(cString: error)) }
+    }
 
     public func process(_ input: [Float]) throws -> [Float] {
         guard input.count == blockFrames else { throw NeuralError("麦克风采样率发生变化，请重新启动变声。") }

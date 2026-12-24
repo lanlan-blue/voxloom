@@ -157,6 +157,7 @@ static VLParams clean(VLParams p) {
     p.breath = bounded(p.breath, 0, 1);
     p.growl = bounded(p.growl, 0, 1);
     p.wobble = bounded(p.wobble, 0, 1);
+    p.tail = bounded(p.tail, -1, 1);
     return p;
 }
 
@@ -259,7 +260,7 @@ void vl_process(VLProcessor *s, const float *input, float *output, int count, VL
         s->smooth = params;
         s->initialized = 1;
     }
-    vl_pitch_prepare(s->pitch, params.pitch, params.wobble);
+    vl_pitch_prepare(s->pitch, params.pitch, params.wobble, params.tail);
     VLParams *p = &s->smooth;
     for (int i = 0; i < count; ++i) {
         update(p, params, s->slew);

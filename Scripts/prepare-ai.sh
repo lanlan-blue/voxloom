@@ -61,6 +61,18 @@ f03ff1e9da3c373445f7518fa36fc99980fe4326447235fa89ea1923f57ee224 gtm.onnx
 52ac682ed1790b196333d1dbf99fa2806b6c52076c85e438c9dede968572675a dit.int8.onnx
 a0dbd4c83708f6e787ceebf1c1b0833398dbdea6af770887d27b19119bba2e16 vocos.int8.onnx
 MODELS
+# Short-chunk checkpoints exported from ASLP-lab's 40+40 weights.
+# Pin a separate public Git tree so source checkouts need no LFS client.
+revision=cd3ce11a9afcd0ece40deb1d683fba020bf38702
+base="https://raw.githubusercontent.com/lanlan-blue/voxloom/$revision"
+while read -r digest name; do
+    fetch_verified "$cache/onnx/$name" "$base/$name" "$digest"
+    graphs+=("$cache/onnx/$name")
+done <<'MODELS'
+41f635cf9ecb855404dbc8764c596aabf7277d89d9a1cc7bd6e74459ca8519ce  asr80.int8.onnx
+04686d37b6bc8c65b091f79561b660cdcd0f2b522fa598a30c093e83a73ffcd1  dit40.int8.onnx
+a0fa842444d87fd42867ff49b1982e94b6095716ef05d719e7e042a08c1f9b17  gtm40.onnx
+MODELS
 echo "Verified ONNX Runtime 1.23.2 (arm64, x86_64) and ${#graphs[@]} MeanVC2 graphs"
 
 if [[ -n $contents ]]; then

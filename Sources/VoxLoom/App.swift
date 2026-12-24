@@ -74,6 +74,7 @@ struct MainView: View {
                 case .shortcuts: Shortcuts()
                 case .match: MatchSheet()
                 case .neural: NeuralSheet()
+                case .sample: SampleSheet()
                 }
             }.environmentObject(s).tint(Color.violet).preferredColorScheme(.light)
         }

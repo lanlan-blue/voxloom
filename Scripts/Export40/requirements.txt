@@ -1,0 +1,10 @@
+# Python 3.11, macOS arm64. Only needed when rebuilding the ONNX graphs.
+einops==0.8.0
+numpy==2.0.2
+onnx==1.19.1
+onnxruntime==1.23.2
+protobuf==7.37.1
+safetensors==0.6.2
+torch==2.5.1
+torchaudio==2.5.1
+x-transformers==2.2.11

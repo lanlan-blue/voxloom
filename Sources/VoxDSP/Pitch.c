@@ -12,6 +12,7 @@ struct VLPitch {
     int hop, fade, radius, stride, age;
     float center, pitch, ratio, oldRatio, nextRatio, lag, oldLag, blend, ramp;
     float wobble, fast, slow, attack, sustain;
+    float tail, level, previousLevel, body, bodyAttack, bend;
     double phase;
     VLEqualizer low[2], target[2];
     int smoothing, rampLength;
@@ -22,15 +23,17 @@ struct VLPitch {
     float samples[];
 };
 
-void vl_pitch_prepare(VLPitch *s, float semitones, float wobble) {
-    if (s->pitch == semitones && wobble == s->wobble) return;
+void vl_pitch_prepare(VLPitch *s, float semitones, float wobble, float tail) {
+    if (s->pitch == semitones && wobble == s->wobble && tail == s->tail) return;
     s->pitch = semitones;
     s->wobble = wobble;
     if (wobble == 0) s->fast = s->slow = 0;
+    s->tail = tail;
+    if (tail == 0) s->level = s->previousLevel = s->body = s->bend = 0;
     s->nextRatio = exp2f(semitones / 12.0f);
 
     // Roll off frequencies which would fold over when reading faster.
-    double fastest = exp2(fmin(12, semitones + 2.75 * wobble) / 12.0);
+    double fastest = exp2(fmin(12, semitones + 2.75 * wobble + 3.5 * fmax(0, tail)) / 12.0);
     double edge = s->rate * 0.435 / fmax(1, fastest);
     s->target[0] = vl_filter(VL_LowPass, edge, s->rate, 0.541196);
     s->target[1] = vl_filter(VL_LowPass, edge, s->rate, 1.306563);
@@ -58,10 +61,11 @@ VLPitch *vl_pitch_create(double rate) {
     s->ramp = 1.0f / s->fade;
     s->attack = vl_follow(0.009, rate);
     s->sustain = vl_follow(0.091, rate);
+    s->bodyAttack = vl_follow(0.023, rate);
     s->smoothRate = vl_follow(1.0 / (VL_TAU * 2700.0), rate);
     s->rampLength = (int)lrint(rate * 0.002);
     s->pitch = -100;
-    vl_pitch_prepare(s, 0, 0);
+    vl_pitch_prepare(s, 0, 0, 0);
     return s;
 }
 
@@ -120,14 +124,30 @@ static float at(const VLPitch *s, float lag) {
 // per grain; tying this to host callbacks would change the sound with device
 // buffer size. Crossfades still use the old head's instantaneous speed.
 static float grain_ratio(VLPitch *s) {
-    if (!s->wobble) return s->nextRatio;
-    double t = s->phase;
-    s->phase += s->hop / s->rate;
-    if (s->phase >= 10) s->phase -= 10;
-    float contour = 1.12f * sin(t * VL_TAU * 1.7)
-                    + 0.67f * sin(t * VL_TAU * 4.3 + 0.65);
-    float lift = (s->fast - s->slow) / (s->fast + s->slow + 0.004f);
-    float pitch = s->pitch + s->wobble * (contour + 0.93f * lift);
+    if (!s->wobble && !s->tail) return s->nextRatio;
+    float pitch = s->pitch;
+    if (s->wobble) {
+        double t = s->phase;
+        s->phase += s->hop / s->rate;
+        if (s->phase >= 10) s->phase -= 10;
+        float contour = 1.12f * sin(t * VL_TAU * 1.7)
+                        + 0.67f * sin(t * VL_TAU * 4.3 + 0.65);
+        float lift = (s->fast - s->slow) / (s->fast + s->slow + 0.004f);
+        pitch += s->wobble * (contour + 0.93f * lift);
+    }
+    if (s->tail) {
+        // The input envelope is already ~27 ms ahead of the read heads.
+        // Ignore small ripples on sustained vowels and noise near silence.
+        // Rebase on a fresh onset even when it is much quieter than
+        // the preceding vowel, then ease in and out over a few grains.
+        if (s->level > 1.28f * s->previousLevel + 0.0005f)
+            s->body = fminf(s->body, s->level);
+        s->previousLevel = s->level;
+        float fall = (0.82f * s->body - s->level) / (0.6f * s->body + 0.003f);
+        float target = fminf(1, fmaxf(0, fall));
+        s->bend += (target > s->bend ? 0.46f : 0.83f) * (target - s->bend);
+        pitch += 3.5f * s->tail * s->bend;
+    }
     return exp2f(fminf(12, fmaxf(-12, pitch)) / 12);
 }
 
@@ -156,7 +176,12 @@ float vl_pitch_tick(VLPitch *s, float sample) {
     // Keep the history warm on bypass, but avoid adding latency or changing
     // the frequency response of a neutral voice.
     float result = sample;
-    int shifting = s->nextRatio != 1 || s->wobble > 0;
+    int shifting = s->nextRatio != 1 || s->wobble > 0 || s->tail != 0;
+    if (s->tail) {
+        s->level += s->attack * (fabsf(s->smooth) - s->level);
+        float k = s->level > s->body ? s->bodyAttack : s->sustain;
+        s->body += k * (s->level - s->body);
+    }
     if (s->wobble > 0) {
         s->fast += s->attack * (fabsf(sample) - s->fast);
         s->slow += s->sustain * (fabsf(sample) - s->slow);

@@ -2,12 +2,13 @@
 
 先用自己的声音录一句 **「咦？最后一块小饼干，怎么跑到你口袋里啦？」**，再把这段录音拖进织声的「文件变声」。每次换一个预设，听同一段里的「咦」「饼干」和句尾的「啦」。下面的链接会打开外部网站，表里的试读和调音建议由织声整理。
 
-## 熊二、奶龙和奶娃
+## 熊大、熊二、奶龙和奶娃
 
-想快速对照三种声音，可以在 [LinkAI 试听页](https://link-ai.tech/voices) 搜「熊二 2.0」和「奶气萌娃 2.0」，点播放按钮。奶龙可参考第三方项目的 [Model/reference.wav](https://github.com/pengyichen2026/NaiLong-Voice-Clone/blob/main/Model/reference.wav)。
+想快速对照声音，可以在 [LinkAI 试听页](https://link-ai.tech/voices) 搜「熊二 2.0」和「奶气萌娃 2.0」，点播放按钮。奶龙可参考第三方项目的 [Model/reference.wav](https://github.com/pengyichen2026/NaiLong-Voice-Clone/blob/main/Model/reference.wav)。
 
 | 角色 | 去哪里听 | 试读时可以这样演 |
 | --- | --- | --- |
+| 熊大 | [央视网《甜蜜的战斗》](https://tv.cctv.com/2014/12/23/VIDE1419341591963141.shtml) 和 [Fish Audio 合成对白示例](https://fish.audio/zh-CN/m/63704acdde20400d84ecc4113e2be378/) | 「熊二」喊得有力些，「你搁这儿瞅啥呢」连着说，最后一句下压。 |
 | 熊二 | [央视网《甜蜜的战斗》](https://tv.cctv.com/2014/12/23/VIDE1419341591963141.shtml) 看熊二给熊大报信，再到[百度智能云音色库](https://cloud.baidu.com/doc/RTC/s/dme13dmvf) 搜 `1000009` 试听合成版 | 「咦」拖长一点，「最后一块」连起来说，最后的「啦」往上挑。先把共振峰往左调，听不清字头就往回调。 |
 | 奶龙 | [哔哩哔哩《奶龙》第 151 话](https://www.bilibili.com/bangumi/play/ep478767) 和[第 1 话](https://www.bilibili.com/bangumi/play/ep453031) 可看角色短片，另有[第三方文字合成演示](https://github.com/pengyichen2026/NaiLong-Voice-Clone) | 「咦」收得短，停一拍再说「最后一块」，「口袋」两个字圆着嘴强调。声音发尖时先减一点明亮度。 |
 | 奶娃 | 在[百度智能云音色库](https://cloud.baidu.com/doc/RTC/s/dme13dmvf) 搜 `1000000`「呆萌奶娃」和 `1000214`「可爱萌宝」，点各自的试听音频 | 轻轻起声，「小饼干」一个字一个字说，尾音放软。先轻微升调，混响调低，留意「小」的齿音。 |
@@ -26,7 +27,7 @@
 
 ## 哪些声音能直接用
 
-3.0 新增[本机 AI 声线](AI.md)。若有获准使用的单人语音，可通过「AI 变声」绑定到角色。绿色 AI 标记表示已启用。未绑定时，卡片使用内置 DSP 参数。
+[本机 AI 声线](AI.md)使用通用语音转换模型。若有获准使用的单人语音，可通过「AI 变声」绑定到角色。绿色 AI 标记表示已启用。未绑定时，卡片使用内置 DSP 参数。
 
 织声的预设在本机处理你说的话。动画链接用于欣赏原片，云服务的样音用于对比，数字编号仅在对应平台有意义。这里没有收录原片声轨或云端样音，也未查到这些页面明确允许随本项目公开分发相关角色录音。
 

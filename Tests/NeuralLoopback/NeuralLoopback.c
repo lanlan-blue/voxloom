@@ -167,7 +167,11 @@ static void verifyRecording(CFURLRef url, double *recorded, int warmup) {
 static void test(const char *runtime, const char *models, CFURLRef recording) {
     Worker w = {0};
     double start = now();
-    w.model = vlai_open(runtime, models, BLOCK, vector, w.error);
+    const char *mode = getenv("VOXLOOM_MODE");
+    int chunk = mode ? atoi(mode) : 40;
+    assert(chunk == 40 || chunk == 120);
+    w.model = vlai_open_mode(runtime, models, BLOCK, vector, chunk, w.error);
+    printf("Preset %d ms | ", chunk);
     if (!w.model) { fprintf(stderr, "%s\n", w.error); exit(1); }
     double loadMs = 1000 * (now() - start);
     int warmup = vlai_delay(w.model) / MIC;

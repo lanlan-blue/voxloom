@@ -42,6 +42,7 @@ private func rms(_ samples: ArraySlice<Float>) -> Double {
     dry.pitch = 5
     dry.reverb = 0.6
     dry.robot = 1
+    dry.tail = 1
     let bypassed = try render(x, dry)
     #expect(bypassed == x)
 }
@@ -86,7 +87,7 @@ func livePitchChangesAvoidClicks(interval: Int) throws {
     let x = sine(295.6, seconds: 0.75)
     let p = VLParams(pitch: 3, tone: -0.4, robot: 0.6, radio: 0.3, reverb: 0.8,
                      echo: 0.65, drive: 0.2, mix: 0.85, gain: 1.2, gate: 0.3,
-                     formant: -1.8, nasal: 0.44, breath: 0.32, growl: 0.31, wobble: 0.7)
+                     formant: -1.8, nasal: 0.44, breath: 0.32, growl: 0.31, wobble: 0.7, tail: -0.5)
     let single = try render(x, p, block: x.count)
     let streamed = try render(x, p, block: 127)
     #expect(single == streamed)
@@ -150,12 +151,49 @@ func livePitchChangesAvoidClicks(interval: Int) throws {
     var output = [Float](repeating: 0, count: 8)
     var p = neutral
     p.pitch = .nan
+    p.tail = .nan
     p.gain = 5
     vl_process(dsp, input, &output, 8, p)
     #expect(output.allSatisfy { $0.isFinite && abs($0) <= 1 })
     p.gain = 0
     vl_process(dsp, input, &output, 8, p)
     #expect(output.allSatisfy { $0 == 0 })
+}
+
+@Test(arguments: [16_000, 44_100, 48_000])
+func tailBendsReleasesOnly(rate: Int) throws {
+    // Rise for 100 ms, hold for 200 ms, then decay over 200 ms.
+    // A much quieter second vowel after a short pause checks recovery.
+    var x = sine(220, rate: rate, seconds: 0.8)
+    for i in x.indices {
+        let t = Double(i) / Double(rate)
+        if t < 0.1 { x[i] *= Float(t / 0.1) }
+        if t >= 0.3 && t < 0.5 { x[i] *= Float(exp((0.3 - t) / 0.06)) }
+        if t >= 0.5 && t < 0.55 { x[i] = 0 }
+        if t >= 0.55 { x[i] *= 0.03 }
+    }
+    for direction: Float in [-1, 1] {
+        var p = neutral
+        p.tail = direction
+        let y = try render(x, p, rate: rate, block: 127)
+        let whole = try render(x, p, rate: rate, block: x.count)
+        #expect(y == whole)
+        let delay = Int((0.027 * Double(rate)).rounded())
+        let first = try #require(y.firstIndex { abs($0) > 0.0001 })
+        #expect(abs(first - delay) < rate / 500)
+        func frequency(_ ms: Int, _ length: Int) -> Double {
+            let start = delay + rate * ms / 1000
+            let end = start + rate * length / 1000
+            let crossings = (start..<end).filter { y[$0] <= 0 && y[$0 + 1] > 0 }
+            guard let a = crossings.first, let b = crossings.last, a < b else { return 0 }
+            return Double((crossings.count - 1) * rate) / Double(b - a)
+        }
+        #expect(abs(frequency(10, 80) - 220) < 1)
+        #expect(abs(frequency(120, 150) - 220) < 1)
+        let bend = 12 * log2(frequency(370, 110) / 220) * Double(direction)
+        #expect(bend > 1.5 && bend <= 3.65)
+        #expect(abs(frequency(560, 120) - 220) < 1)
+    }
 }
 
 @Test func mutedSpeechCannotEnterDelayBuffers() throws {

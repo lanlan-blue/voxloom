@@ -70,14 +70,16 @@ struct Transport: View {
                         Text(start, style: .timer).monospacedDigit().frame(width: 55)
                     } else { Text("录音").face(13, .semibold) }
                 }
-            }.opacity(s.active ? 1 : 0.5).disabled(!s.active || s.exporting).help(s.active ? "保存变声后的 WAV 录音" : "请先启动麦克风")
+            }.opacity(s.active ? 1 : 0.5).disabled(!s.active || s.exporting)
+                .help(!s.active ? "请先启动麦克风" : (s.neural == nil ? "保存变声后的 WAV 录音" : "录制 AI 变声后的 WAV。说完请等半秒再停止录音，避免截掉句尾。"))
             Button { s.toggleLive() } label: {
-                Label(s.pending ? "正在准备" : (s.active ? "停止变声" : (s.neural != nil ? "启动 AI 变声" : "启动变声")),
+                Label(s.active ? "停止变声" : (s.pending ? "正在准备" : (s.neural != nil ? "启动 AI 变声" : "启动变声")),
                       systemImage: s.active ? "stop.fill" : "mic.fill")
                     .face(16, .bold).foregroundStyle(.white)
                     .frame(width: 156, height: 48).tile(s.active ? .coral : .violet, 15)
                     .shadow(color: (s.active ? Color.coral : Color.violet).opacity(0.21), radius: 7, y: 3)
-            }.disabled(s.pending).keyboardShortcut(.return, modifiers: .command)
+            }.disabled(s.pending && !s.active).keyboardShortcut(.return, modifiers: .command)
+                .help(s.active && s.neural != nil ? "立即停麦。显示的延迟包含 AI 模型、缓冲和移调，不含设备和通话软件延迟。" : "⌘ ↩ 启动或停止变声")
         }.padding(.horizontal, 26).frame(height: 88)
             .background(.white).overlay(alignment: .top) { Divider() }
     }
