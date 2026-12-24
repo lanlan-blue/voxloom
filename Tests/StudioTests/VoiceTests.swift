@@ -137,3 +137,27 @@ func pitchContoursFlushDelayedVoiceWithoutExtendingBypass(useTail: Bool) throws 
         if let ref = voice.performance.reference { #expect(ref.scheme == "https") }
     }
 }
+
+
+@Test func cartoonLinksLeadToEpisodePages() throws {
+    let cartoon = Array(Voice.featured.prefix(12))
+    for item in cartoon {
+        if item.id == "naiwa" || item.id == "naiwa-frog" {
+            #expect(item.performance.reference == nil)
+            continue
+        }
+        let url = try #require(item.performance.reference)
+        #expect(["tv.cctv.com", "www.bilibili.com", "hamivideo.hinet.net"].contains(url.host))
+        if item.id == "xionger" || item.id == "xiongda" {
+            #expect(url.path.contains("/2012/01/20/"))
+        }
+    }
+    let wolf = try #require(cartoon.first(where: { $0.id == "huitailang" }))
+    #expect(wolf.patch.pitch > 0 && wolf.patch.growl < 0.3)
+    let sponge = try #require(cartoon.first(where: { $0.id == "haimianbaobao" }))
+    #expect(sponge.patch.tail > 0 && sponge.patch.drive == 0)
+    for (label, badge) in [("熊二 · 百度合成参考", "AI·合成"), ("奶龙 · 公开参考片段", "AI·待核"), ("本机对白选段", "AI")] {
+        let v = try NeuralVoice(vector: Array(repeating: 0.1, count: 256), referenceHz: 165, source: label)
+        #expect(v.badge == badge)
+    }
+}

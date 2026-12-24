@@ -26,34 +26,33 @@ public struct Performance: Sendable {
         "https://link-ai.tech/voices/zh_" + slug + "_uranus_bigtts"
     }
 
-    private static let forest = "https://tv.cctv.com/2014/12/23/VIDE1419341591963141.shtml"
-    private static let prairie = "https://tv.cctv.com/2016/07/20/VIDEjz9FEgKE5QRXH8Md4Prb160720.shtml"
+    private static let forest = "https://tv.cctv.com/2012/01/20/VIDE1354803762433790.shtml"
     private static let guide = "https://github.com/lanlan-blue/voxloom/blob/main/docs/VoiceReferences.md"
     static let catalog: [String: Performance] = [
         "xionger": Performance("熊大！俺饿啦！你瞅瞅，俺的蜂蜜咋没了呀？", 188, 240,
             "「熊大」喊长点儿，「俺」带点鼻音。放轻最后的「呀」，让尾音往上走。", "熊出没 二熊 熊2 憨憨 狗熊 东北", forest),
         "nailong": Performance("等等！这颗小星星，怎么吃起来像蛋黄呀？", 191, 375,
-            "圆起嘴说短句，停半拍再突然拔高。太尖时把共振峰往左移。", "小七 黄龙 恐龙 奶隆", "https://www.bilibili.com/bangumi/play/ep478767"),
+            "圆起嘴说短句，停半拍再突然拔高。太尖时把共振峰往左移。", "小七 黄龙 恐龙 奶隆", "https://www.bilibili.com/bangumi/play/ep453031"),
         "naiwa": Performance("嘘，小兔子睡着啦。我们轻轻地走，好不好？", 149, 330,
-            "轻声起句，放慢咬字。把最后两个字说得又轻又短。", "奶气萌娃 呆萌奶娃 萌宝 宝宝 婴儿 小孩 童音 奶音", demo("male_naiqimengwa")),
+            "轻声起句，放慢咬字。把最后两个字说得又轻又短。", "奶气萌娃 呆萌奶娃 萌宝 宝宝 婴儿 小孩 童音 奶音", nil),
         "naiwa-frog": Performance("呱？我刚学会游泳，荷叶就飘走啦！", 201, 277,
-            "把元音说扁一点，断开每个笑音，尾字由低往高滑。", "蛙蛙 青蛙 奶呱", "https://www.bilibili.com/video/BV1oNwbzbEuA/"),
+            "把元音说扁一点，断开每个笑音，尾字由低往高滑。", "蛙蛙 青蛙 奶呱", nil),
         "xiongda": Performance("熊二！你搁这儿瞅啥呢？光头强又来砍树了！", 198, 160,
             "「熊二」两个字咬实，「搁这儿」连读。后半句加快，最后一个字下压。", "熊出没 大熊 狗熊 东北", forest),
         "guangtouqiang": Performance("哎呀，刚修好的小货车，轮子又去哪儿了？", 212, 185,
-            "先叹气，后半句连起来说，重音落在问句末尾。", "熊出没 强哥 伐木工", forest),
+            "先叹气，后半句连起来说，重音落在问句末尾。", "熊出没 强哥 伐木工", "https://tv.cctv.com/2014/02/09/VIDE1438141926751774.shtml"),
         "lanyangyang": Performance("再睡五分钟，蛋糕来了记得叫醒我哦。", 146, 250,
-            "带着哈欠说话，拖长元音，收尾时松开嘴唇。", "喜羊羊 懒洋洋 小羊", demo("male_lanyinmianbao")),
-        "huitailang": Performance("这次的机关天衣无缝，等等，怎么是我掉下去了？", 206, 158,
-            "前半句轻声，最后几字突然加重，带一点沙哑。", "喜羊羊 灰太郎 狼王", prairie),
+            "带着哈欠说话，拖长元音，收尾时松开嘴唇。", "喜羊羊 懒洋洋 小羊", "https://tv.cctv.com/2026/02/28/VIDENsywIa4tv1bA6xYmcfKx260228.shtml"),
+        "huitailang": Performance("嘿嘿，这回可跑不掉了！等、等等，咋是我掉下去了？", 201, 202,
+            "起句带笑，略提音。两个「等」之间停一下，后半句突然着急起来。", "喜羊羊 灰太郎 狼王", "https://www.bilibili.com/bangumi/play/ep824706"),
         "labixiaoxin": Performance("妈妈，我只是帮冰箱，消灭了两块布丁哦。", 157, 173,
-            "略带鼻音，故意停错一拍，尾音慢慢向下滑。", "小新 蜡笔 搞怪"),
+            "略带鼻音，故意停错一拍，尾音慢慢向下滑。", "小新 蜡笔 搞怪", "https://hamivideo.hinet.net/product/30028.do"),
         "paidaxing": Performance("我想起来了，我刚刚，忘了自己要想什么。", 139, 121,
-            "放松下巴，分三段说，留出思考的空白。", "海星 比奇堡"),
-        "haimianbaobao": Performance("今天的第一份早餐，送给最早起床的水母！", 225, 311,
-            "笑着快读，字头轻快，重音向上跳。", "海绵 比奇堡"),
+            "放松下巴，分三段说，留出思考的空白。", "海星 比奇堡", "https://tv.cctv.com/2012/11/11/VIDE1365308208042916.shtml"),
+        "haimianbaobao": Performance("哈哈！今天的第一份早餐，送给最早起床的水母！", 214, 277,
+            "笑着起声，重音向上跳。试着把笑声由低到高，末尾轻轻转假声。", "海绵 比奇堡", "https://tv.cctv.com/2013/08/07/VIDE1375855390949454.shtml"),
         "sunwukong": Performance("嘿，借朵云赶路，日落之前就到花果山！", 202, 293,
-            "起声要脆，句子中间换气，收尾干净有力。", "齐天大圣 西游记 猴哥 猴子 悟空", demo("male_sunwukong")),
+            "起声要脆，句子中间换气，收尾干净有力。", "齐天大圣 西游记 猴哥 猴子 悟空", "https://tv.cctv.com/2013/10/26/VIDE95HOjs8F3cW0k3lGsseA131026.shtml"),
         "taoqishaonv": Performance("快看，云朵变成了一只粉色的小猫！", 191, 246,
             "带着笑意开口，最后一个词轻轻抬高。", "少女 女声 甜妹 萝莉 甜美", demo("female_tianmeitaozi")),
         "yuanqizhengtai": Performance("三，二，一！谁先跑到那盏路灯谁就赢。", 204, 239,

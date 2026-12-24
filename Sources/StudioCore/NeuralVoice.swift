@@ -19,6 +19,14 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
         case xiongda, xionger
     }
     public var style: Style?
+    /// A model badge describes the processing path, never the provenance
+    /// of the sample. Make the older demo profiles explicit on their cards.
+    public var badge: String {
+        if source.contains("合成") { return "AI·合成" }
+        if source == "奶龙 · 公开参考片段" { return "AI·待核" }
+        return "AI"
+    }
+
     public var valid: Bool {
         guard vector.count == 256, referenceHz.isFinite else { return false }
         let power = vector.reduce(Float(0)) { $0 + $1 * $1 }

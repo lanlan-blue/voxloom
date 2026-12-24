@@ -135,13 +135,13 @@ struct VoiceTile: View {
                         ], startPoint: .top, endPoint: .bottom)
                         HStack(spacing: 4) {
                             Text(item.name).lineLimit(1).face(15, .bold)
-                            if s.ai(for: item) != nil {
-                                Text("AI").face(10, .heavy).tracking(0.6).foregroundColor(Color(0x153638))
+                            if let profile = s.ai(for: item) {
+                                Text(profile.badge).face(10, .heavy).lineLimit(1).minimumScaleFactor(0.8).foregroundColor(Color(0x153638))
                                     .padding(.horizontal, 5).frame(height: 16).tile(.mintGlow, 5)
-                                    .accessibilityLabel("已启用 AI")
+                                    .accessibilityLabel("已启用 AI，" + profile.source)
                             }
                             Spacer(minLength: 0)
-                            if selected {
+                            if selected && s.ai(for: item) == nil {
                                 Image(systemName: "waveform").face(14, .bold)
                             }
                         }.padding(.horizontal, 13).padding(.bottom, 11)
@@ -185,7 +185,7 @@ struct VoiceTile: View {
         .onHover { over in withAnimation(.easeOut(duration: 0.16)) { hover = over } }
         .contextMenu {
             if let url = item.performance.reference {
-                Button("打开网络参考…") { NSWorkspace.shared.open(url) }
+                Button((12..<24).contains(item.art) ? "打开动画播出页…" : "打开网络参考…") { NSWorkspace.shared.open(url) }
             }
             Button(favorite ? "取消收藏" : "收藏音色") { s.toggleFavorite(item) }
             if s.custom.contains(item) { Button("删除此音色", role: .destructive) { deleting = true } }

@@ -100,6 +100,8 @@ struct Inspector: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if s.neural != nil {
                         Menu {
+                            Text("已绑定 · " + (s.neural?.source ?? ""))
+                            Divider()
                             ForEach(NeuralMode.allCases, id: \.rawValue) { mode in
                                 Button {
                                     s.setAIMode(mode)
@@ -126,7 +128,7 @@ struct Inspector: View {
                         Button { showNotes = true } label: {
                             Image(systemName: "info.circle").face(13).foregroundColor(.lavender)
                         }.help("表演提示与网络参考").popover(isPresented: $showNotes) {
-                            PerformanceNotes(item: s.voice, neural: s.neural != nil)
+                            PerformanceNotes(item: s.voice, profile: s.neural)
                         }
                     }
                 }
@@ -155,7 +157,7 @@ struct Inspector: View {
                             } else { s.audition = option }
                         } label: {
                             HStack(spacing: 4) {
-                                Text(option.rawValue)
+                                Text(option.rawValue).lineLimit(1).minimumScaleFactor(0.85)
                             }.face(12, .semibold).frame(maxWidth: .infinity, minHeight: 25)
                                 .foregroundColor(s.audition == option ? .white : .white.opacity(0.62))
                                 .tile(s.audition == option ? Color.white.opacity(0.17) : .clear, 7)
@@ -176,7 +178,7 @@ struct Inspector: View {
             }
             Contour(level: s.outputMeter, active: s.active || s.playback != nil, seed: s.voice.art)
                 .frame(height: max(22, min(116, availableHeight - (s.active ? 438 : 481))))
-            HStack(spacing: 19) {
+            HStack(spacing: 10) {
                 ForEach(["声线", "基础", "效果"], id: \.self) { mode in
                     Button { pane = mode } label: {
                         Text(mode).face(14, .semibold)
@@ -187,10 +189,16 @@ struct Inspector: View {
                     }
                 }
                 Spacer()
+                if (12..<24).contains(s.voice.art), let url = s.voice.performance.reference {
+                    Button { NSWorkspace.shared.open(url) } label: {
+                        Label("原片", systemImage: "arrow.up.right.square").fixedSize()
+                            .face(12, .semibold).foregroundColor(.mintGlow).padding(.bottom, 11)
+                    }.help("在浏览器打开正版播出页。应用不会截录网页音频。")
+                }
                 Button {
                     s.patch = s.preset(s.voice); s.gain = 1; s.enabled = true
                 } label: {
-                    Label("重置", systemImage: "arrow.counterclockwise")
+                    Label("重置", systemImage: "arrow.counterclockwise").fixedSize()
                         .face(12).foregroundColor(.white.opacity(0.72)).padding(.bottom, 11)
                 }
             }.overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.12)).frame(height: 1) }
@@ -257,7 +265,7 @@ struct Inspector: View {
 
 struct PerformanceNotes: View {
     var item: Voice
-    var neural: Bool
+    var profile: NeuralVoice?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(item.name + " · 试着这样说").face(16, .bold)
@@ -265,11 +273,22 @@ struct PerformanceNotes: View {
             Text(item.performance.cue).face(13)
             if let link = item.performance.reference {
                 Link(destination: link) {
-                    Label("浏览器中听参考", systemImage: "arrow.up.right.square")
+                    Label((12..<24).contains(item.art) ? "打开动画播出页" : "浏览器中听参考", systemImage: "arrow.up.right.square")
                         .foregroundColor(.violet).face(13, .semibold)
                 }
             }
-            Text(neural ? "试听和开麦都使用已绑定的 AI 声线。用「我的音频」导入自己的原声试听。实际相似度会受口音、情绪和录音质量影响。" : "角色台词按角色音高校准系统朗读。用「同句对比」或「我的音频」试听实际参数。实时效果取决于你的嗓音和语气。")
+            if let profile {
+                Text("当前绑定 · \(profile.source)").face(13, .semibold).foregroundColor(.violet)
+            } else {
+                Text("当前使用普通拟声参数").face(13, .semibold).foregroundColor(.violet)
+            }
+            if ["xionger", "xiongda"].contains(item.id) {
+                Link("央视《甜蜜的战斗》· 熊二报信，熊大回应", destination: URL(string: "https://tv.cctv.com/2014/12/23/VIDE1419341591963141.shtml")!)
+                    .face(12).foregroundColor(.violet)
+            } else if (12..<24).contains(item.art) && item.performance.reference == nil {
+                Text("未确认对应的原动画版本。").face(12).foregroundColor(.soft)
+            }
+            Text("「系统朗读」和「同句对比」会处理电脑朗读声。选「试说」听自己的声音。打开播出页不会更改当前声线。")
                 .face(12).foregroundColor(.soft)
         }.fixedSize(horizontal: false, vertical: true).frame(width: 266, alignment: .leading)
             .padding(19).foregroundColor(.ink)

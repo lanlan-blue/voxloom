@@ -14,8 +14,8 @@ enum SectionTab: String, CaseIterable {
 
 enum Filter: String, CaseIterable { case all = "全部", cartoon = "动漫", people = "人声", effects = "经典", liked = "收藏", mine = "自定义" }
 enum Panel: String, Identifiable { case routing, shortcuts, save, match, neural, sample; var id: String { rawValue } }
-enum Audition: String, CaseIterable { case line = "角色台词", compare = "同句对比", local = "我的音频" }
-enum Listen: Equatable { case demo, file(Bool), pad(Int) }
+enum Audition: String, CaseIterable { case line = "系统朗读", compare = "同句对比", local = "我的音频" }
+enum Listen: Equatable { case demo, file(Bool), pad(Int), excerpt(URL, Double, Double) }
 
 struct Notice: Identifiable {
     let id = UUID()
@@ -389,6 +389,7 @@ final class Studio: ObservableObject {
         guard !active, !pending else { return }
         let toggle = playback == mode
         stopPlayback()
+        if toggle, case .excerpt = mode { return }
         if toggle && (mode == .demo || mode == .file(true) || mode == .file(false)) { return }
         let outputID = LiveAudio.defaultOutputID
         guard let output = LiveAudio.devices().first(where: { $0.id == outputID && $0.hasOutput && !$0.isVirtual }) else {
@@ -406,7 +407,7 @@ final class Studio: ObservableObject {
         let directory = scratch
         previewTask = Task {
             let work = Task.detached(priority: .userInitiated) {
-                try Self.previewData(mode, source: source, settings: settings, directory: directory, script: script, basePitch: basePitch, neural: profile, modeAI: processing)
+                try await Self.previewData(mode, source: source, settings: settings, directory: directory, script: script, basePitch: basePitch, neural: profile, modeAI: processing)
             }
             do {
                 let data = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
@@ -435,7 +436,7 @@ final class Studio: ObservableObject {
 
     nonisolated static func previewData(_ mode: Listen, source: URL?, settings: VLParams, directory: URL,
                                         script: Performance, basePitch: Float, neural: NeuralVoice? = nil,
-                                        modeAI: NeuralMode = .quality) throws -> Data {
+                                        modeAI: NeuralMode = .quality) async throws -> Data {
         try Task.checkCancellation()
         var sourceURL: URL
         var config = settings
@@ -448,6 +449,10 @@ final class Studio: ObservableObject {
         }
         switch mode {
         case .pad(let index): return try Pad.sound(index, gain: config.gain)
+        case .excerpt(let url, let start, let length):
+            try await DialogueClip.extract(from: url, start: start, length: length, to: target)
+            try Task.checkCancellation()
+            return try Data(contentsOf: target)
         case .demo:
             if let source { sourceURL = source; break }
             let cached = directory.appendingPathComponent("line-\(script.line.hashValue).aiff")

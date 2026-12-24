@@ -1,6 +1,8 @@
-# VoxLoom 3.1
+# VoxLoom 3.1.1
 
 A native Mac voice changer with a Chinese interface and an optional virtual microphone. The [universal ZIP](https://github.com/lanlan-blue/voxloom/releases/latest/download/VoxLoom-macOS.zip) supports Apple Silicon and Intel running macOS 14 or later. [Release checksums](https://github.com/lanlan-blue/voxloom/releases/latest/download/SHA256SUMS.txt) accompany each build.
+
+**原片** opens [episode listings](OriginalVoices.md) for ten cards. AI·合成 flags synthetic demo references, AI·待核 flags an unverified demo. The app does not capture these streams. Use the start and length controls to select 2–8 seconds of authorized dialogue from an audio file or the first audio track in a local movie. Listen to the unconverted excerpt with **听选段**.
 
 ## Try a voice
 

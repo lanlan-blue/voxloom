@@ -1,8 +1,14 @@
-**织声 3.1 · 本机实时 AI 变声 · macOS 14 及以上 · Apple Silicon 与 Intel**
+**织声 3.1.1 · 本机实时 AI 变声 · macOS 14 及以上 · Apple Silicon 与 Intel**
 
 下载 **VoxLoom-macOS.zip**，解压后打开应用。ZIP 内含可选的 VoxLoom Cable 安装器。仅单独安装虚拟声卡时需要另下 PKG。
 
-## 新增通话优先模式
+## 原片入口与对白选段
+
+- 十张角色卡提供[动画播出页](https://github.com/lanlan-blue/voxloom/blob/v3.1.1/docs/OriginalVoices.md)。旧演示声线会标注合成参考或出处待核。没有新增原片声线包。
+- 支持选择本机视频或音频的连续 2–8 秒对白，绑定前可直接核听选段。视频只读第一条音轨。
+- 参考配音访谈微调了灰太狼和海绵宝宝的普通拟声与表演提示，尚无原片音频测量。
+
+## 通话优先模式
 
 | 模式 | 模型分块 | 模拟麦克风到虚拟声卡 |
 | --- | ---: | ---: |
@@ -28,6 +34,6 @@
 2. 卡片出现绿色 AI 标记后，戴好耳机，选择麦克风和耳返或虚拟声卡，点「启动 AI 变声」。窗口在前台时，⌘1、⌘2、⌘3、⌘5 可分别选择已启用 AI 的熊二、奶龙、奶娃、熊大。
 3. 需要接入通话时，在「音频设置」安装 VoxLoom Cable。管理员确认并重启 Mac 后，在织声和接收软件里选同一张声卡。
 
-本版由 GitHub Actions 从版本标签构建并验证。校验和见本页的 **SHA256SUMS.txt**。应用和驱动使用临时签名，PKG 未签名，均未经 Apple 公证。若系统阻止打开，可[从源码构建](https://github.com/lanlan-blue/voxloom/tree/v3.1.0#从源码构建)。
+本版由 GitHub Actions 从版本标签构建并验证。校验和见本页的 **SHA256SUMS.txt**。应用和驱动使用临时签名，PKG 未签名，均未经 Apple 公证。若系统阻止打开，可[从源码构建](https://github.com/lanlan-blue/voxloom/tree/v3.1.1#从源码构建)。
 
-[AI 操作和实测](https://github.com/lanlan-blue/voxloom/blob/v3.1.0/docs/AI.md) · [短分块模型导出](https://github.com/lanlan-blue/voxloom/tree/v3.1.0/Scripts/Export40) · [模型与许可](https://github.com/lanlan-blue/voxloom/blob/v3.1.0/NOTICE) · [声卡安装与卸载](https://github.com/lanlan-blue/voxloom/blob/v3.1.0/Driver/README.md)
+[AI 操作和实测](https://github.com/lanlan-blue/voxloom/blob/v3.1.1/docs/AI.md) · [短分块模型导出](https://github.com/lanlan-blue/voxloom/tree/v3.1.1/Scripts/Export40) · [模型与许可](https://github.com/lanlan-blue/voxloom/blob/v3.1.1/NOTICE) · [声卡安装与卸载](https://github.com/lanlan-blue/voxloom/blob/v3.1.1/Driver/README.md)
