@@ -35,6 +35,35 @@ def load_projection(path, base):
     return w
 
 
+class SpeechGate:
+    """Align soft gain to the input time of each converted output sample."""
+
+    def __init__(self, rate, count, delay):
+        import numpy as np
+        self.rms = round(rate * 0.080)
+        self.fade = round(rate * 0.022)
+        self.delay = delay
+        # The converter already holds enough future input for both centered
+        # filters. A full preceding block supplies history at every boundary.
+        margin = (self.rms + self.fade + 1) // 2
+        if not margin <= delay <= count - margin:
+            raise ValueError("Insufficient context for gain alignment")
+        self.samples = np.zeros(2 * count, np.float64)
+
+    def gain(self, data):
+        import numpy as np
+        from scipy.ndimage import uniform_filter1d
+        n = len(data)
+        self.samples[:n] = self.samples[n:]
+        self.samples[n:] = data
+        energy = uniform_filter1d(self.samples ** 2, size=self.rms)
+        rms = np.sqrt(np.maximum(energy, 0))
+        # Keep normal speech at unity and fade low-level breaths smoothly.
+        x = np.clip((rms - 0.0025) / 0.006, 0, 1)
+        gain = uniform_filter1d(x * x * (3 - 2 * x), size=self.fade)
+        return gain[n-self.delay:2*n-self.delay].clip(0, 1).astype(np.float32)
+
+
 def run(role, rate, reader, writer, tuned=False):
     if role not in ROLES or not 8000 <= rate <= 192000:
         raise ValueError("Invalid role or rate")
@@ -72,6 +101,7 @@ def run(role, rate, reader, writer, tuned=False):
             return samples
         return resample_poly(samples, length, len(samples)).astype(np.float32)
 
+    gate = SpeechGate(rate, count, delay)
     previous_speech = False
     while True:
         block = reader.read(count * 4)
@@ -82,11 +112,13 @@ def run(role, rate, reader, writer, tuned=False):
         data = np.frombuffer(block, dtype="<f4")
         if not np.isfinite(data).all():
             raise ValueError("Invalid PCM")
+        gain = gate.gain(data)
         speech = float(np.mean(data**2)) > 1e-8
         if speech or previous_speech:
             output = convert(session.process_block(convert(data, session.block)), count)
             if not np.isfinite(output).all():
                 raise ValueError("Inference failed")
+            output = output * gain
             if not speech:
                 # Flush converter delay, then fade the quiet tail to zero.
                 tail = min(count - delay, round(rate * 0.02))

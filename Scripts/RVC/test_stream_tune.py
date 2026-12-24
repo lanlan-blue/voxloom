@@ -7,7 +7,7 @@ import wave
 
 import numpy as np
 from stream_tune import fit, utterances
-from worker import load_projection, ROLES, run
+from worker import load_projection, ROLES, run, SpeechGate
 
 
 class CalibrationTest(unittest.TestCase):
@@ -52,6 +52,19 @@ class CalibrationTest(unittest.TestCase):
                     f.writeframes(bytes(32000))
             with self.assertRaisesRegex(ValueError, "different recording"):
                 list(utterances(Path(tmp)))
+
+    def test_gate_suppresses_noise_and_keeps_the_delayed_tail(self):
+        for rate in (8000, 16000, 44100, 48000, 96000, 192000):
+            block, delay = round(rate * 0.2), round(rate * 0.065)
+            gate = SpeechGate(rate, block, delay)
+            quiet = np.full(block, 0.001, np.float32)
+            speech = np.full(block, 0.03, np.float32)
+            joins = np.concatenate([gate.gain(part) for part in (quiet, speech, speech, quiet, quiet)])
+            self.assertEqual(len(joins), block * 5)
+            self.assertTrue(np.all(joins[:block] == 0))
+            self.assertTrue(np.all(joins[block+delay:3*block+delay] == 1))
+            self.assertLess(np.max(np.abs(np.diff(joins))), 0.01)
+            self.assertLess(np.max(joins[4*block:]), 1e-7)
 
     def test_role_validation_precedes_engine_loading(self):
         self.assertTrue({"labixiaoxin", "sunwukong", "xiongda", "xionger",
