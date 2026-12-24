@@ -46,9 +46,9 @@ def sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def prepare(inputs, work):
+def prepare(inputs, work, assets=INPUTS):
     inputs.mkdir(parents=True, exist_ok=True)
-    for name, (url, expected) in INPUTS.items():
+    for name, (url, expected) in assets.items():
         target = inputs / name
         if target.exists():
             if sha256(target) != expected:
@@ -65,19 +65,19 @@ def prepare(inputs, work):
                 archive.extractall(work, filter="data")
 
 
-def load_models(source, inputs):
+def load_models(source, inputs, *, asr=ASR, checkpoint=DIT, chunk_ms=40):
     from stream_vc import _load_runtime
 
-    config = json.loads((source / "src/config/config_40ms_40ms.json").read_text())
+    config = json.loads((source / f"src/config/config_{chunk_ms}ms_40ms.json").read_text())
     dit = _load_runtime(source).DiT(**config["model"])
-    weights = load_file(str(inputs / DIT))
+    weights = load_file(str(inputs / checkpoint))
     state = {k.removeprefix("ema_model."): v for k, v in weights.items()
              if k not in ("step", "initted")}
     # This preset uses per-layer K/V caches. The legacy cache_embed is unused.
     missing, extra = dit.load_state_dict(state, strict=False)
     if sorted(missing) != ["cache_embed.bias", "cache_embed.weight"] or extra:
         raise ValueError(f"Checkpoint mismatch: {missing=}, {extra=}")
-    return torch.jit.load(str(inputs / ASR), map_location="cpu").eval(), dit.float().eval()
+    return torch.jit.load(str(inputs / asr), map_location="cpu").eval(), dit.float().eval()
 
 
 def export(folder, asr, dit):

@@ -13,8 +13,16 @@ struct NeuralSheet: View {
     @State private var error = ""
     @State private var deleting = false
     @State private var ready = NeuralFiles.current.hasEncoder
+    @State private var previewCard: CardPreview?
 
-    var link: NeuralVoice? { s.profiles[s.voice.id] }
+    private struct CardPreview: Identifiable {
+        let item: Voice
+        let voice: NeuralVoice
+        let stats: VoiceTraining
+        var id: String { item.id }
+    }
+
+    var link: NeuralVoice? { s.binding(for: s.voice) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 13) {
@@ -22,26 +30,49 @@ struct NeuralSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(s.voice.name + " · AI 变声").face(20, .bold).lineLimit(1)
-                    Text("MeanVC2   /   本机推理").face(12, .semibold).foregroundColor(.violet)
+                    Text(link?.rvcRole == nil ? "MeanVC2   /   本机推理" : "RVC v2   /   本机推理").face(12, .semibold).foregroundColor(.violet)
                 }
                 Spacer()
                 Toggle("启用", isOn: Binding(get: { s.neural != nil }, set: { s.useAI($0) }))
                     .toggleStyle(.switch).fixedSize().disabled(link == nil || working != nil)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("AI 模式", selection: Binding(get: { s.aiMode }, set: { s.setAIMode($0) })) {
-                    ForEach(NeuralMode.allCases, id: \.rawValue) { mode in Text(mode.name).tag(mode) }
-                }.pickerStyle(.segmented).disabled(working != nil)
-                Text(s.aiMode == .conversation ? "40 毫秒分块，适合连麦。所有 AI 角色共用这项设置。" :
-                        "120 毫秒分块，声音更连贯，适合录音。所有 AI 角色共用这项设置。")
-                    .face(12).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
-            }
-            if let link, reference == nil {
-                HStack {
-                    Label(link.source, systemImage: "waveform")
-                    Spacer()
-                    Text("参考约 \(Int(link.referenceHz.rounded())) Hz").foregroundColor(.soft)
-                }.face(13, .medium).padding(11).tile(Color(0xece7ff))
+            if link?.rvcRole != nil && reference == nil {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("RVC v2 · 配音版本待核", systemImage: "waveform").face(14, .semibold)
+                    Text("直接使用本机角色权重，200 毫秒分块。首次载入需要预热。切换角色前请先停麦。")
+                        .face(12).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
+                }.padding(11).frame(maxWidth: .infinity, alignment: .leading).tile(Color(0xece7ff))
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker("AI 模式", selection: Binding(get: { s.aiMode }, set: { s.setAIMode($0) })) {
+                        ForEach(NeuralMode.allCases, id: \.rawValue) { mode in Text(mode.name).tag(mode) }
+                    }.pickerStyle(.segmented).disabled(working != nil)
+                    Text(s.aiMode == .conversation ? "40 毫秒分块，适合连麦。所有 MeanVC2 角色共用这项设置。" :
+                            "120 毫秒分块，声音更连贯，适合录音。所有 MeanVC2 角色共用这项设置。")
+                        .face(12).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
+                }
+                if let link, reference == nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Label(link.source, systemImage: "waveform")
+                            Spacer()
+                            Text("参考约 \(Int(link.referenceHz.rounded())) Hz").foregroundColor(.soft)
+                        }
+                        if let t = link.training {
+                            Picker("音色层", selection: Binding(get: { link.bypassTuning != true }, set: { on in
+                                var next = link
+                                next.bypassTuning = !on
+                                do { try s.switchTuning(next, for: s.voice) }
+                                catch { self.error = error.localizedDescription }
+                            })) {
+                                Text("微调前").tag(false)
+                                Text("微调后").tag(true)
+                            }.pickerStyle(.segmented).disabled(working != nil || s.neural == nil)
+                            Text(trainingSummary(t)).face(12).foregroundColor(.soft)
+                                .help("当前模式微调前后的测试集梅尔频谱平均绝对误差，越小越好。")
+                        }
+                    }.face(13, .medium).padding(11).tile(Color(0xece7ff))
+                }
             }
             if let style = NeuralVoice.Style(rawValue: s.voice.id), let link, reference == nil {
                 Toggle("早期动画调音", isOn: Binding(get: { link.style == style }, set: { on in
@@ -52,7 +83,19 @@ struct NeuralSheet: View {
                 })).toggleStyle(.switch).face(13, .medium).disabled(working != nil || s.neural == nil)
                     .help("根据参考音高微调音域、共鸣和尾音。只改变后期，不改变咬字或口音。")
             }
-            Text("请使用有权使用的单人对白，避开音乐和重叠人声。视频只读取第一条音轨。")
+            HStack {
+                Button {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [UTType(filenameExtension: "voxvoice") ?? .data]
+                    panel.message = "选择「\(s.voice.name)」的 .voxvoice 音卡，确认微调记录后绑定。"
+                    if panel.runModal() == .OK, let url = panel.url { openCard(url) }
+                } label: {
+                    Label("导入微调音卡…", systemImage: "tray.and.arrow.down")
+                }.disabled(working != nil)
+                Spacer()
+                Text(".voxvoice · 无需提取模型").face(12).foregroundColor(.soft)
+            }
+            Text("也可以导入有权使用的单人对白，避开音乐和重叠人声。视频只读取第一条音轨。")
                 .face(13).fixedSize(horizontal: false, vertical: true)
             Button {
                 let picker = NSOpenPanel()
@@ -69,19 +112,21 @@ struct NeuralSheet: View {
             }.buttonStyle(.plain).disabled(working != nil)
                 .dropDestination(for: URL.self) { urls, _ in
                     guard working == nil, let url = urls.first, url.isFileURL else { return false }
-                    choose(url); return true
+                    if url.pathExtension.lowercased() == "voxvoice" { openCard(url) }
+                    else { choose(url) }
+                    return true
                 }
             if let reference {
                 controls(reference).disabled(working != nil)
             }
             if !ready {
-                Text("首次导入会从 Hugging Face 下载约 387 MB 的声线提取模型（WavLM + ECAPA，CC BY-SA 3.0）。音频不会上传。")
+                Text("首次从音视频提取声线会从 Hugging Face 下载约 387 MB 的模型（WavLM + ECAPA，CC BY-SA 3.0）。音频不会上传。")
                     .foregroundColor(.soft).face(12).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("只保存本机音色特征。替换声线会重置后期参数。")
+                Text("音卡和微调记录只保存在本机。替换声线会重置后期参数。")
                     .foregroundColor(.soft).face(12).fixedSize(horizontal: false, vertical: true)
             }
-            if working == nil && (!ready || !error.isEmpty) {
+            if working == nil && (!ready || (reference != nil && !error.isEmpty)) {
                 HStack {
                     Link("模型来源", destination: URL(string: "https://huggingface.co/kiarina/MeanVC2-ONNX")!)
                     Spacer()
@@ -98,9 +143,9 @@ struct NeuralSheet: View {
                 Text(error).face(12).foregroundColor(.coral).lineLimit(4)
             }
             HStack {
-                if link != nil {
+                if s.profiles[s.voice.id] != nil {
                     Button("移除声线", role: .destructive) { deleting = true }.disabled(working != nil)
-                        .confirmationDialog("移除后要重新提供参考录音才能恢复。", isPresented: $deleting) {
+                        .confirmationDialog("移除后需重新导入音卡或参考录音。", isPresented: $deleting) {
                             Button("从本机移除", role: .destructive) {
                                 do { try s.linkAI(nil, to: s.voice) } catch { self.error = error.localizedDescription }
                             }
@@ -113,8 +158,54 @@ struct NeuralSheet: View {
                     .disabled(working != nil || reference == nil).keyboardShortcut(.defaultAction)
             }
         }.padding(25).frame(width: 468).foregroundColor(.ink)
+            .alert(item: $previewCard) { card in
+                let t = card.stats
+                let replace = link != nil
+                let details = "共 \(t.total) 段对白，训练 \(t.train) 段、验证 \(t.validation) 段、测试 \(t.test) 段。\n"
+                    + trainingSummary(t) + "\n\n" + (replace ? "将替换当前声线并重置后期参数。" : "绑定后将启用 AI 变声。")
+                return Alert(title: Text("导入「\(card.item.name)」的微调音卡？"), message: Text(details),
+                             primaryButton: replace ? .destructive(Text("替换声线")) { bind(card) } :
+                                                      .default(Text("绑定声线")) { bind(card) },
+                             secondaryButton: .cancel(Text("取消")))
+            }
             .onAppear { s.stopPlayback() }
             .onDisappear { working?.cancel(); s.stopPlayback() }
+    }
+
+    private func trainingSummary(_ t: VoiceTraining) -> String {
+        let call = s.aiMode == .conversation
+        let steps = call ? t.steps : t.qualitySteps
+        let seconds = String(format: "%.6g", t.seconds)
+        let errors = String(format: "%.5g → %.5g", call ? t.baseline : t.qualityBaseline,
+                            call ? t.loss : t.qualityLoss)
+        return "\(seconds) 秒 · \(s.aiMode.name) \(steps) 步 · 测试集频谱误差 \(errors)"
+    }
+
+    private func openCard(_ url: URL) {
+        let item = s.voice
+        s.stopPlayback()
+        error = ""
+        status = "正在检查微调音卡…"
+        working = Task {
+            defer { working = nil }
+            do {
+                let profile = try await Task.detached(priority: .userInitiated) {
+                    try NeuralVoice.trainedCard(at: url, for: item.id)
+                }.value
+                try Task.checkCancellation()
+                if let stats = profile.training {
+                    previewCard = CardPreview(item: item, voice: profile, stats: stats)
+                }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func bind(_ card: CardPreview) {
+        guard card.id == s.voice.id else { error = "角色已改变，请重新选择音卡。"; return }
+        do {
+            try s.linkAI(card.voice, to: card.item)
+            s.panel = nil
+        } catch { self.error = error.localizedDescription }
     }
 
     private func time(_ value: Double) -> String {

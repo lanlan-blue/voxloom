@@ -1,6 +1,13 @@
-# 织声 3.2.1 的本机 AI 变声
+# 织声 3.3.0 的本机 AI 变声
 
 **公开版的 36 个预设默认使用数字信号处理（DSP）。** 每张卡片都可以绑定自己的参考声线。演示机上熊二、奶龙、奶娃、熊大的参考录音和音色特征只留在本机，不上传、不打包。已在旧版绑定的声线可以继续使用。
+
+## 两种预训练模型
+
+- **AI·微调**　在「AI 变声」导入与角色相符的 [MeanVC2 微调音卡](../Scripts/TrainCard/)。用「微调前／微调后」对比同一声纹下的两种输出。切回「微调前」时显示「AI·原模」。卡内含两档音色记忆和测试记录，无需安装 Python。普通的单段绑定继续使用原模型。
+- **RVC·待核**　仅在 Apple Silicon 上独立安装[本地 RVC 运行环境与角色权重](../Scripts/RVC/)后出现。配音版本未核实。开麦期间原声会经本机管道交给这个可选进程。切换 RVC 模型前请停麦，首次加载可能需要数十秒。
+
+下文的模式、热切换和分块时长适用于 MeanVC2。
 
 ## 先核对来源
 
@@ -59,10 +66,10 @@ VOXLOOM_MODE=120 ./Tests/NeuralLoopback/run.sh
 
 ## 模型和本机数据
 
-织声用 [MeanVC2](https://github.com/ASLP-lab/MeanVC2) 做流式语音转换。绑定时由 WavLM 和 ECAPA 提取 256 维音色特征，无需重新训练。通话优先使用[官方短分块权重](https://huggingface.co/ASLP-lab/MeanVC2/tree/39cdd19522fe896c227da691314d9a0e3b995486)，可通过 [Scripts/Export40](../Scripts/Export40/) 重建和验证。音质优先使用 [kiarina 的 ONNX 导出](https://huggingface.co/kiarina/MeanVC2-ONNX)。两档共用声学特征提取和声码器。许可见 [NOTICE](../NOTICE)。
+织声用 [MeanVC2](https://github.com/ASLP-lab/MeanVC2) 做流式语音转换。单段绑定时由 WavLM 和 ECAPA 提取 256 维音色特征，无需重新训练。通话优先使用[官方短分块权重](https://huggingface.co/ASLP-lab/MeanVC2/tree/39cdd19522fe896c227da691314d9a0e3b995486)，可通过 [Scripts/Export40](../Scripts/Export40/) 重建和验证。音质优先使用 [kiarina 的 ONNX 导出](https://huggingface.co/kiarina/MeanVC2-ONNX)。两档共用声学特征提取和声码器。许可见 [NOTICE](../NOTICE)。
 
 项目尚未核实上述角色有可公开分发的专用开源权重。通用模型主要转换音色，不会自动改口音。实际听感也取决于参考录音、说话节奏、情绪和发音。导出工具对比的是数值一致性，角色相似度需要通过试听判断。
 
-- 提取模型和 `voices.json` 保存在 `~/Library/Application Support/VoxLoom/VoiceAI/`。配置记录音色向量、参考基频、来源标签及可选的角色调音设置，不含参考文件路径。请妥善保管。
+- 提取模型和 `voices.json` 保存在 `~/Library/Application Support/VoxLoom/VoiceAI/`。配置记录音色向量、参考基频、来源标签及可选的角色调音设置、微调音色记忆和测试记录，不含参考文件路径。请妥善保管。
 - 应用不会上传录音，选段产生的临时 WAV 在播放准备或绑定结束后移除。点「移除声线」可删除当前卡片的绑定。「另存音色」会保留一份绑定副本，需要单独处理。
 - 试听使用临时文件。主动保存的 WAV、导出文件和原始参考录音由你管理。通话软件按自身设置处理接收到的声音。

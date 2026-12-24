@@ -5,3 +5,7 @@ dist/
 *.xcuserstate
 xcuserdata/
 *.dSYM/
+
+# Personal speaker cards and local Python caches
+*.voxvoice
+__pycache__/

@@ -98,7 +98,10 @@ struct Inspector: View {
                 Portrait(index: s.voice.art).frame(width: 52, height: 52).clipShape(Circle())
                     .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1.5))
                 VStack(alignment: .leading, spacing: 3) {
-                    if s.neural != nil {
+                    if s.neural?.rvcRole != nil {
+                        Text("RVC v2 · 版本待核").face(12, .bold).foregroundColor(.mintGlow)
+                            .help("已加载本机角色权重。配音版本未经核实，切换角色前请停麦。")
+                    } else if s.neural != nil {
                         Menu {
                             Text("已绑定 · " + (s.neural?.source ?? ""))
                             Divider()
@@ -118,7 +121,7 @@ struct Inspector: View {
                         }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Color.mintGlow).accentColor(Color.mintGlow)
                         .disabled(s.active || s.pending)
-                        .help(s.active ? "请停麦后切换 AI 模式" : "MeanVC2 · 切换所有 AI 声线的通话与音质模式")
+                        .help(s.active ? "请停麦后切换 AI 模式" : "MeanVC2 · 切换通话与音质模式")
                     } else {
                         Text((s.voice.art >= 12 && s.voice.subtitle != "CUSTOM" ? "拟声 · " : "") + s.voice.subtitle)
                             .face(11, .semibold).tracking(0.6).foregroundStyle(Color.lavender).lineLimit(1)

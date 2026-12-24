@@ -10,10 +10,12 @@ final class NeuralSession: @unchecked Sendable {
     private var pending: NeuralVoice?
     let delay: TimeInterval
     let block: Int
+    private let blockDurationTimeout: TimeInterval
 
     init(_ voice: NeuralVoice, rate: Double, mode: NeuralMode) throws {
         let stream = try NeuralEngine(voice: voice, rate: rate, mode: mode)
         engine = stream
+        blockDurationTimeout = voice.rvcRole == nil ? 1.5 : 2.5
         delay = Double(stream.delayFrames) / rate
         block = stream.blockFrames
     }
@@ -23,13 +25,13 @@ final class NeuralSession: @unchecked Sendable {
     }
 
     var processor: LiveProcessor {
-        LiveProcessor(blockFrames: block, timeout: 1.5) { [self] input in
+        LiveProcessor(blockFrames: block, timeout: blockDurationTimeout, process: { [self] input in
             let next = lock.withLock {
                 defer { pending = nil }
                 return pending
             }
             if let next { try engine.retarget(next) }
             return try engine.process(input)
-        }
+        }, cancel: { [engine] in engine.cancel() })
     }
 }

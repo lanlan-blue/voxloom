@@ -12,6 +12,24 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
     public let vector: [Float]
     public let referenceHz: Float
     public let source: String
+    public let training: VoiceTraining?
+    public let rvcRole: String?
+    // An optional flag keeps older bindings and card data intact during A/B.
+    public var bypassTuning: Bool?
+
+    /// A locally installed RVC model supplies its own identity, with no
+    /// synthetic prompt or placeholder MeanVC2 speaker embedding.
+    public static func localRVC(for role: String) -> NeuralVoice? {
+        guard RVCWorker.installed(role: role) else { return nil }
+        return try? NeuralVoice(vector: [], referenceHz: 0, source: "RVC v2 · 配音版本待核",
+                                training: nil, rvcRole: role)
+    }
+    private let memory40, memory120: GTMMemory?
+
+    func memory(for mode: NeuralMode) -> [Float]? {
+        guard bypassTuning != true else { return nil }
+        return (mode == .conversation ? memory40 : memory120)?.values
+    }
 
     /// Optional post-processing, stored separately from the embedding. An
     /// existing binding or an ordinary import keeps its original sound.
@@ -22,21 +40,42 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
     /// A model badge describes the processing path, never the provenance
     /// of the sample. Make the older demo profiles explicit on their cards.
     public var badge: String {
+        if rvcRole != nil { return "RVC·待核" }
+        if training != nil { return bypassTuning == true ? "AI·原模" : "AI·微调" }
         if source.contains("合成") { return "AI·合成" }
         if source == "奶龙 · 公开参考片段" { return "AI·待核" }
         return "AI"
     }
 
     public var valid: Bool {
+        if let rvcRole {
+            return ["lanyangyang", "haimianbaobao", "paidaxing"].contains(rvcRole) &&
+                vector.isEmpty && referenceHz == 0 && training == nil &&
+                memory40 == nil && memory120 == nil && style == nil
+        }
         guard vector.count == 256, referenceHz.isFinite else { return false }
         let power = vector.reduce(Float(0)) { $0 + $1 * $1 }
-        return power > 0.0001 && power < 10000
+        if let training {
+            let norm = power.squareRoot()
+            return training.valid && memory40 != nil && memory120 != nil &&
+                (50...750).contains(referenceHz) && norm > 0.1 && norm < 16
+        }
+        return memory40 == nil && memory120 == nil && power > 0.0001 && power < 10000
     }
 
     public init(vector: [Float], referenceHz: Float, source: String) throws {
+        try self.init(vector: vector, referenceHz: referenceHz, source: source, training: nil)
+    }
+
+    init(vector: [Float], referenceHz: Float, source: String, training: VoiceTraining?,
+         memory40: GTMMemory? = nil, memory120: GTMMemory? = nil, rvcRole: String? = nil) throws {
+        self.rvcRole = rvcRole
         self.vector = vector
         self.referenceHz = referenceHz
         self.source = source
+        self.training = training
+        self.memory40 = memory40
+        self.memory120 = memory120
         if !valid { throw NeuralError("音色特征损坏，请重新导入。") }
     }
 
@@ -53,6 +92,7 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
                 .following(referenceHz, strength: 0.48)
         case nil: break
         }
+        if training != nil || rvcRole != nil { return Patch() }
         // Pre-3.1 bindings don't carry a separate style field.
         switch source {
         case "熊二 · 公开合成试听":
@@ -173,31 +213,58 @@ public enum NeuralMode: Int, CaseIterable, Sendable {
 
 /// One consumer per stream. All mutable neural context stays on its worker.
 public final class NeuralEngine {
-    private let native: OpaquePointer
+    private let native: OpaquePointer?
+    private let rvc: RVCWorker?
+    private let mode: NeuralMode
     public let blockFrames: Int
-    public var delayFrames: Int { Int(vlai_delay(native)) }
+    public var delayFrames: Int { rvc?.delayFrames ?? Int(vlai_delay(native)) }
+
+    public func cancel() { rvc?.cancel() }
 
     public init(voice: NeuralVoice, rate: Double, mode: NeuralMode = .quality, files: NeuralFiles = .current) throws {
         guard voice.valid, (8000...192000).contains(rate) else { throw NeuralError("音色或设备采样率无效。") }
+        self.mode = mode
+        if let role = voice.rvcRole {
+            let worker = try RVCWorker(role: role, rate: rate)
+            native = nil
+            rvc = worker
+            blockFrames = worker.blockFrames
+            return
+        }
+        rvc = nil
         blockFrames = Int((rate*0.04).rounded())
         var error = [CChar](repeating: 0, count: 512)
-        guard let ptr = vlai_open_mode(files.runtime.path, files.models.path, Int32(blockFrames),
-                                      voice.vector, Int32(mode.rawValue), &error)
-        else { throw NeuralError(String(cString: error)) }
+        let ptr: OpaquePointer?
+        if let memory = voice.memory(for: mode) {
+            ptr = vlai_open_with_memory(files.runtime.path, files.models.path, Int32(blockFrames),
+                                        voice.vector, Int32(mode.rawValue), memory, &error)
+        } else {
+            ptr = vlai_open_mode(files.runtime.path, files.models.path, Int32(blockFrames),
+                                 voice.vector, Int32(mode.rawValue), &error)
+        }
+        guard let ptr else { throw NeuralError(String(cString: error)) }
         native = ptr
     }
 
-    deinit { vlai_close(native) }
+    deinit { if let native { vlai_close(native) } }
 
     /// Must run on the same worker as process, never the main/audio threads.
     public func retarget(_ voice: NeuralVoice) throws {
+        guard let native, voice.rvcRole == nil else { throw NeuralError("切换 RVC 模型前请先停麦。") }
         guard voice.valid else { throw NeuralError("音色特征无效，请重新导入。") }
         var error = [CChar](repeating: 0, count: 512)
-        guard vlai_retarget(native, voice.vector, &error) != 0 else { throw NeuralError(String(cString: error)) }
+        let result: Int32
+        if let memory = voice.memory(for: mode) {
+            result = vlai_retarget_tuned(native, voice.vector, memory, &error)
+        } else {
+            result = vlai_retarget(native, voice.vector, &error)
+        }
+        guard result != 0 else { throw NeuralError(String(cString: error)) }
     }
 
     public func process(_ input: [Float]) throws -> [Float] {
         guard input.count == blockFrames else { throw NeuralError("麦克风采样率发生变化，请重新启动变声。") }
+        if let rvc { return try rvc.process(input) }
         var output = [Float](repeating: 0, count: blockFrames)
         var error = [CChar](repeating: 0, count: 512)
         guard vlai_process(native, input, &output, &error) != 0 else { throw NeuralError(String(cString: error)) }

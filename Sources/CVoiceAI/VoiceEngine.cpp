@@ -19,6 +19,7 @@
 namespace {
 using Buffer = std::vector<float>;
 constexpr int hop = 640, fft = 400, stride = 160;
+constexpr int memorySize = 32 * 256;
 // ASR ticks 5, 9 and 13 provide 100 + 120 + 120 ms of PCM. At the end
 // of tick 16 we need 640 ms. The same shortage recurs every 12 ticks.
 // Preload exactly 300 ms, without rounding up to a whole 40 ms block.
@@ -139,11 +140,30 @@ void consume(Buffer &a, size_t n) {
     a.erase(a.begin(), a.begin()+n);
 }
 void validate(const float *v) {
+    check(v != nullptr, "缺少音色特征。");
     double energy = 0;
     for (int i=0; i<256; ++i) energy += v[i]*v[i];
     check(energy > 0.0001 && energy < 10000, "音色特征无效，请重新导入清晰的说话声。");
 }
 } // namespace
+
+int vlai_valid_memory(const float *memory, int count) {
+    if (!memory || count != 2 * memorySize) return 0;
+    // Check K and V independently. Both should be finite, nonconstant
+    // layer-normalized features. Allow ample headroom for fine-tuning.
+    for (int start : {0, memorySize}) {
+        double sum = 0, energy = 0;
+        for (int i=0; i<memorySize; ++i) {
+            double x = memory[start + i];
+            if (!std::isfinite(x) || std::abs(x) > 16) return 0;
+            sum += x;
+            energy += x*x;
+        }
+        double mean = sum / memorySize, power = energy / memorySize;
+        if (power > 16 || power - mean*mean < 0.0001) return 0;
+    }
+    return 1;
+}
 
 struct VLNeural {
     const int preroll, chunk, step;
@@ -159,7 +179,8 @@ struct VLNeural {
     std::normal_distribution<float> gaussian;
     voxloom::SpeechEnvelope envelope{preroll + fft - stride};
 
-    VLNeural(Ort::Env &env, const std::string &root, int block, const float *target, bool call)
+    VLNeural(Ort::Env &env, const std::string &root, int block, const float *target, bool call,
+             const float *tuned)
         : preroll(call ? callPadding : qualityPadding), chunk(call ? 4 : 12), step(call ? 8 : 16),
           down(block,hop), up(hop,block), feature(env,root+"/fbank.onnx"),
           asr(env,root+(call ? "/asr80.int8.onnx" : "/asr.int8.onnx")),
@@ -167,15 +188,24 @@ struct VLNeural {
           flow(env,root+(call ? "/dit40.int8.onnx" : "/dit.int8.onnx")),
           vocoder(env,root+"/vocos.int8.onnx"),
           attention(6*4*(step/2)*128), offset(step/2), context(step/2) {
-        retarget(target);
+        retarget(target, tuned);
     }
 
-    void retarget(const float *target) {
+    void retarget(const float *target, const float *tuned = nullptr) {
         validate(target);
         Buffer next(target, target+256);
-        memory.add(next.data(), {1,256});
-        auto m = memory.run();
-        check(m.size()==2 && m[0].size()==8192 && m[1].size()==8192, "音色记忆维度有误。");
+        std::vector<Buffer> m;
+        if (tuned) {
+            check(vlai_valid_memory(tuned, 2 * memorySize), "微调音卡的音色记忆无效。");
+            m.emplace_back(tuned, tuned + memorySize);
+            m.emplace_back(tuned + memorySize, tuned + 2 * memorySize);
+        } else {
+            memory.add(next.data(), {1,256});
+            m = memory.run();
+            check(m.size()==2 && m[0].size()==memorySize && m[1].size()==memorySize,
+                  "音色记忆维度有误。");
+        }
+        // Commit the complete identity only after all three buffers are ready.
         speaker.swap(next);
         keys.swap(m[0]); values.swap(m[1]);
         // Drop only speaker-conditioned attention. The ASR, waveform overlap,
@@ -320,15 +350,26 @@ VLNeural *vlai_open(const char *runtime, const char *dir, int block, const float
 }
 VLNeural *vlai_open_mode(const char *runtime, const char *dir, int block, const float *embedding,
                          int chunkMs, char *error) {
+    return vlai_open_with_memory(runtime,dir,block,embedding,chunkMs,nullptr,error);
+}
+VLNeural *vlai_open_with_memory(const char *runtime, const char *dir, int block, const float *embedding,
+                                int chunkMs, const float *tuned, char *error) {
     try {
         check(chunkMs==40 || chunkMs==120, "不支持的 AI 模式。");
         check(block>=320 && block<=7680, "AI 模式支持 8–192 kHz 采样率。");
         validate(embedding);
-        return new VLNeural(environment(runtime),dir,block,embedding,chunkMs==40);
+        return new VLNeural(environment(runtime),dir,block,embedding,chunkMs==40,tuned);
     } VL_CATCH(nullptr)
 }
 int vlai_retarget(VLNeural *s, const float *target, char *error) {
     try { s->retarget(target); return 1; } VL_CATCH(0)
+}
+int vlai_retarget_tuned(VLNeural *s, const float *target, const float *tuned, char *error) {
+    try {
+        check(tuned != nullptr, "缺少微调音卡的音色记忆。");
+        s->retarget(target,tuned);
+        return 1;
+    } VL_CATCH(0)
 }
 int vlai_process(VLNeural *s, const float *input, float *output, char *error) {
     try { s->process(input,output); return 1; } VL_CATCH(0)

@@ -1,25 +1,12 @@
-**织声 3.2.1 · 本机实时 AI 变声 · macOS 14 及以上 · Apple Silicon 与 Intel**
+**织声 3.3.0 · 本机实时 AI 变声 · macOS 14 及以上 · Apple Silicon 与 Intel**
 
 下载 **VoxLoom-macOS.zip**，解压后打开应用。ZIP 内含可选的 VoxLoom Cable 安装器。仅单独安装虚拟声卡时需要另下 PKG。
 
-## 3.2.1 减少电流声和颤音
+## 3.3 预训练模型与音卡
 
-- 通话和音质两档都会对齐相邻语音的波形，补偿接缝处的音量下降。模型分块和声卡缓冲时长不变。
-- 根据输入音量限制停顿时的模型低鸣。短暂测不到音高时保持上次读数，避免元音中途突然变调。
-- 继续使用原有声线，无需重新绑定。参见[同句复测与限制](https://github.com/lanlan-blue/voxloom/blob/v3.2.1/docs/VoiceRange.md#321-杂音复测)。
-
-## 3.2 音域适配
-
-- 24 个动漫和人声预设共用实时音高分析。开麦、试听和导出使用相同的处理方式。遇到气声和摩擦音，暂停跟随音高。
-- 熊大、熊二的「早期动画调音」会根据模型输出和参考录音的音高动态调整，减轻固定移调、鼻音和低吼。保留了熊大向下、熊二向上的尾音处理。
-- 可在「基础 → 音域适配」调整强度。拉到零关闭。旧自定义预设保持原样。
-- [对比测试](https://github.com/lanlan-blue/voxloom/blob/v3.2.1/docs/VoiceRange.md)只衡量处理前后对本机绑定声线的保留程度。本版没有新增原片录音或专用声线模型，开麦保留说话者的发音和口音。
-
-## 原片入口与对白选段
-
-- 十张角色卡提供[动画播出页](https://github.com/lanlan-blue/voxloom/blob/v3.2.1/docs/OriginalVoices.md)。旧演示声线会标注合成参考或出处待核。没有新增原片声线包。
-- 支持选择本机视频或音频的连续 2–8 秒对白，绑定前可直接核听选段。视频只读第一条音轨。
-- 参考配音访谈微调了灰太狼和海绵宝宝的普通拟声与表演提示，尚无原片音频测量。
+- 支持[基于两套 MeanVC2 预训练权重微调](https://github.com/lanlan-blue/voxloom/tree/v3.3.0/Scripts/TrainCard)，在「AI 变声」导入 .voxvoice 文件，核对对应角色和测试记录，切换微调前后的音色。原有录音绑定仍可使用。
+- Apple Silicon 可另装[本机 RVC 适配器](https://github.com/lanlan-blue/voxloom/tree/v3.3.0/Scripts/RVC/)。RVC 角色权重、Python 环境和微调音卡均不包含在下载包中。配音版本待核。切换 RVC 模型前请先停麦。
+- 保留上一版的分块接缝修正与停顿降噪。下表适用于内置 MeanVC2。
 
 ## 通话优先模式
 
@@ -31,7 +18,7 @@
 在一台 Apple Silicon Mac 上用四种声线测试，使用模拟 HAL 宿主和包内驱动，关闭调音台后期。移调另加约 27 毫秒。实际麦克风、输出设备和通话软件会增加延迟。
 
 - 停麦后，点角色名上方的 AI 菜单或「AI 变声」切换模式。所有 AI 声线共用这一设置，已绑定的声线无需重新导入。
-- 开麦时点其他绿色 AI 卡片即可切换目标声线，无需重新加载模型。切回普通预设前请先停麦。
+- 开麦时点其他 MeanVC2 卡片即可切换目标声线，无需重新加载模型。切回普通预设前请先停麦。
 - 开麦时可查看应用内部延迟估算值。录音时建议说完最后一句再等半秒停麦。
 
 ## 试说与角色调音
@@ -47,6 +34,6 @@
 2. 卡片出现绿色 AI 标记后，戴好耳机，选择麦克风和耳返或虚拟声卡，点「启动 AI 变声」。窗口在前台时，⌘1、⌘2、⌘3、⌘5 可分别选择已启用 AI 的熊二、奶龙、奶娃、熊大。
 3. 需要接入通话时，在「音频设置」安装 VoxLoom Cable。管理员确认并重启 Mac 后，在织声和接收软件里选同一张声卡。
 
-本版由 GitHub Actions 从版本标签构建并验证。校验和见本页的 **SHA256SUMS.txt**。应用和驱动使用临时签名，PKG 未签名，均未经 Apple 公证。若系统阻止打开，可[从源码构建](https://github.com/lanlan-blue/voxloom/tree/v3.2.1#从源码构建)。
+本版由 GitHub Actions 从版本标签构建并验证。校验和见本页的 **SHA256SUMS.txt**。应用和驱动使用临时签名，PKG 未签名，均未经 Apple 公证。若系统阻止打开，可[从源码构建](https://github.com/lanlan-blue/voxloom/tree/v3.3.0#从源码构建)。
 
-[AI 操作和实测](https://github.com/lanlan-blue/voxloom/blob/v3.2.1/docs/AI.md) · [短分块模型导出](https://github.com/lanlan-blue/voxloom/tree/v3.2.1/Scripts/Export40) · [模型与许可](https://github.com/lanlan-blue/voxloom/blob/v3.2.1/NOTICE) · [声卡安装与卸载](https://github.com/lanlan-blue/voxloom/blob/v3.2.1/Driver/README.md)
+[AI 操作和实测](https://github.com/lanlan-blue/voxloom/blob/v3.3.0/docs/AI.md) · [短分块模型导出](https://github.com/lanlan-blue/voxloom/tree/v3.3.0/Scripts/Export40) · [模型与许可](https://github.com/lanlan-blue/voxloom/blob/v3.3.0/NOTICE) · [声卡安装与卸载](https://github.com/lanlan-blue/voxloom/blob/v3.3.0/Driver/README.md)
