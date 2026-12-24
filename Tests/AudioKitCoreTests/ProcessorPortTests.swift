@@ -217,3 +217,49 @@ func invalidModelRepliesAreReported(_ mode: Int) throws {
         if i > 0 { #expect(output.allSatisfy { $0 == 0 }) }
     }
 }
+
+// The AI path must estimate pitch on converted samples. A constant input
+// has no pitch to lock onto. Only the worker returns a periodic block.
+// Both device clocks must follow a live retune without restarting the port.
+@Test func registerTracksModelOutputAtBothDestinations() throws {
+    var patch = bypass
+    patch.mix = 1
+    patch.referenceHz = 180
+    patch.adapt = 1
+    let stream = try #require(vl_stream_create(48_000, 48_000, 44_100, patch))
+    defer { vl_stream_destroy(stream) }
+    let port = try #require(vl_stream_attach_processor(stream, 1920, 3))
+    defer { vl_port_release(port) }
+    let input = [Float](repeating: 0.4, count: 480)
+    // Five periods per 40 ms block at 125 Hz.
+    let converted = (0..<1920).map { Float(0.2 * sin(2 * Double.pi * Double($0) / 384)) }
+    var modelInput = [Float](repeating: 0, count: 1920)
+    var cable = [Float](repeating: 0, count: 480)
+    var monitor = [Float](repeating: 0, count: 441)
+    for center: Float in [180, 103] {
+        patch.referenceHz = center
+        vl_stream_update(stream, patch)
+        var previous: Float = 0, monitored: Float = 0
+        var rises = 0, heard = 0
+        for tick in 0..<160 {
+            vl_stream_push(stream, input, 480)
+            if tick % 4 == 3 {
+                try #require(vl_port_receive(port, &modelInput, 1920))
+                try #require(vl_port_submit(port, converted, 1920))
+            }
+            vl_stream_pull(stream, 0, &cable, 480)
+            vl_stream_pull(stream, 1, &monitor, 441)
+            if tick < 60 { continue }
+            for x in cable {
+                if previous <= 0 && x > 0 { rises += 1 }
+                previous = x
+            }
+            for x in monitor {
+                if monitored <= 0 && x > 0 { heard += 1 }
+                monitored = x
+            }
+        }
+        #expect(abs(rises - Int(center)) <= 2)
+        #expect(abs(heard - Int(center)) <= 2)
+    }
+}
