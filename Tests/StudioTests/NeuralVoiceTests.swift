@@ -89,10 +89,12 @@ private let prepared = FileManager.default.fileExists(atPath: NeuralFiles.curren
 }
 
 
-@Test func calibratedProfilesKeepSeparateModeAndTailSettings() throws {
+@Test func calibratedProfilesFollowReferenceAcrossModes() throws {
     let old = try target()
     #expect(old.style == nil)
-    #expect(old.tuning(for: .conversation) == Voice.bank[0].patch)
+    var neutral = Voice.bank[0].patch
+    neutral.referenceHz = old.referenceHz
+    #expect(old.tuning(for: .conversation) == neutral)
     for style in [NeuralVoice.Style.xiongda, .xionger] {
         var profile = old
         profile.style = style
@@ -101,12 +103,15 @@ private let prepared = FileManager.default.fileExists(atPath: NeuralFiles.curren
         #expect(restored.vector == old.vector)
         let conversation = restored.tuning(for: .conversation)
         let quality = restored.tuning(for: .quality)
-        #expect(conversation.pitch != quality.pitch)
+        #expect(conversation != quality)
+        #expect(conversation.pitch == quality.pitch)
         for patch in [conversation, quality] {
+            #expect(patch.referenceHz == restored.referenceHz)
+            #expect(patch.adapt > 0 && patch.adapt < 1)
             if style == .xionger {
-                #expect(patch.nasal > 0.5 && patch.tail > 0)
+                #expect(patch.nasal > 0 && patch.nasal < 0.5 && patch.tail > 0)
             } else {
-                #expect(patch.growl > 0.15 && patch.tail < 0)
+                #expect(patch.growl > 0 && patch.growl < 0.15 && patch.tail < 0)
             }
         }
     }

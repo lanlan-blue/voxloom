@@ -32,7 +32,7 @@ final class Studio: ObservableObject {
     @Published var page = 0
     @Published var audition = Audition.line { didSet { if playback == .demo { stopPlayback() } } }
     @Published var auditionFile: URL?
-    @Published var adjustment: Float = 0
+    @Published var adjustment: Float?
 
     static func correction(_ hz: Float) -> Float {
         min(5, max(-5, (120 * log2(190 / hz)).rounded() / 10))
@@ -40,10 +40,13 @@ final class Studio: ObservableObject {
     func preset(_ item: Voice) -> Patch {
         if let ai = ai(for: item), item.subtitle != "CUSTOM" { return ai.tuning(for: aiMode) }
         var current = item.patch
-        if adjustment != 0, item.art >= 12, item.subtitle != "CUSTOM" {
+        if let adjustment, item.art >= 12, item.subtitle != "CUSTOM" {
             let pitch = min(12, max(-12, current.pitch + adjustment))
             current.formant = min(6, max(-6, current.formant - (pitch - current.pitch) * 0.5))
             current.pitch = pitch
+            // Explicit user calibration replaces automatic adaptation.
+            current.adapt = 0
+            current.referenceHz = 0
         }
         return current
     }
@@ -267,7 +270,7 @@ final class Studio: ObservableObject {
             if ticks % 24 == 0 {
                 if let session = neuralSession {
                     let effect = params
-                    let shifted = effect.mix > 0 && (effect.pitch != 0 || effect.wobble > 0 || effect.tail != 0 || effect.robot > 0)
+                    let shifted = effect.mix > 0 && (effect.pitch != 0 || effect.wobble > 0 || effect.tail != 0 || effect.adapt > 0 || effect.robot > 0)
                     latencyMS = Int(((session.delay + live.processorLatency) * 1000).rounded()) + (shifted ? 27 : 0)
                 }
                 do { try live.checkHealth() }
@@ -402,12 +405,11 @@ final class Studio: ObservableObject {
         let source = mode == .demo ? (audition == .local ? auditionFile : nil) : file
         let script = audition == .line ? voice.performance : Performance.comparison
         let settings = params
-        let basePitch = preset(voice).pitch
         let profile = neural, processing = aiMode
         let directory = scratch
         previewTask = Task {
             let work = Task.detached(priority: .userInitiated) {
-                try await Self.previewData(mode, source: source, settings: settings, directory: directory, script: script, basePitch: basePitch, neural: profile, modeAI: processing)
+                try await Self.previewData(mode, source: source, settings: settings, directory: directory, script: script, neural: profile, modeAI: processing)
             }
             do {
                 let data = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
@@ -435,7 +437,7 @@ final class Studio: ObservableObject {
     }
 
     nonisolated static func previewData(_ mode: Listen, source: URL?, settings: VLParams, directory: URL,
-                                        script: Performance, basePitch: Float, neural: NeuralVoice? = nil,
+                                        script: Performance, neural: NeuralVoice? = nil,
                                         modeAI: NeuralMode = .quality) async throws -> Data {
         try Task.checkCancellation()
         var sourceURL: URL
@@ -464,14 +466,6 @@ final class Studio: ObservableObject {
                 catch { if !FileManager.default.fileExists(atPath: cached.path) { throw error } }
             }
             sourceURL = cached
-            // Only role lines compensate the system narrator. Keep the user's
-            // slider offset. Comparison, personal audio and live I/O stay literal.
-            if neural == nil, let hz = script.previewHz, settings.mix > 0,
-               let dry = try? VoiceMatch.analyze(target: cached, source: nil) {
-                let delta = min(5, max(-5, 12 * log2(hz / dry.referenceHz) - basePitch))
-                config.pitch = min(12, max(-12, config.pitch + delta))
-                config.formant = min(6, max(-6, config.formant - 0.28 * delta))
-            }
         case .file(let wet):
             guard let source else { throw CocoaError(.fileNoSuchFile) }
             sourceURL = source

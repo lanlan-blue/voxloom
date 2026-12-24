@@ -18,12 +18,24 @@ public struct Patch: Codable, Equatable, Sendable {
     public var growl: Float = 0
     public var wobble: Float = 0
     public var tail: Float = 0
+    public var referenceHz: Float = 0
+    public var adapt: Float = 0
+
+    /// Anchor once, so a later slider change is an intentional transposition.
+    func following(_ goal: Float, strength: Float) -> Patch {
+        guard (65...580).contains(goal) else { return self }
+        var p = self
+        p.referenceHz = goal * exp2(-pitch / 12)
+        p.adapt = strength
+        return p
+    }
 
     public func parameters(gain: Float = 1, enabled: Bool = true) -> VLParams {
         VLParams(pitch: pitch, tone: tone, robot: robot, radio: radio,
                  reverb: reverb, echo: echo, drive: drive, mix: enabled ? mix : 0,
                  gain: gain, gate: enabled ? gate : 0,
-                 formant: formant, nasal: nasal, breath: breath, growl: growl, wobble: wobble, tail: tail)
+                 formant: formant, nasal: nasal, breath: breath, growl: growl, wobble: wobble, tail: tail,
+                 referenceHz: referenceHz, adapt: enabled ? adapt : 0)
     }
 }
 
@@ -47,6 +59,8 @@ extension Patch {
         growl = try container.decodeIfPresent(Float.self, forKey: .growl) ?? 0
         wobble = try container.decodeIfPresent(Float.self, forKey: .wobble) ?? 0
         tail = try container.decodeIfPresent(Float.self, forKey: .tail) ?? 0
+        referenceHz = try container.decodeIfPresent(Float.self, forKey: .referenceHz) ?? 0
+        adapt = try container.decodeIfPresent(Float.self, forKey: .adapt) ?? 0
     }
 
     public init(match: MatchReport) {
@@ -145,7 +159,11 @@ public struct Voice: Codable, Identifiable, Equatable, Sendable {
               patch: Patch(pitch: -1.8, tone: 0.27, drive: 0.12, formant: 1.6, nasal: 0.44, growl: 0.15, wobble: 0.58)),
         Voice(id: "wulinxiake", name: "武林侠客", subtitle: "清越回响", art: 35,
               patch: Patch(pitch: -3.5, tone: 0.09, reverb: 0.2, echo: 0.04, formant: 2.1, breath: 0.11, growl: 0.11, wobble: 0.13))
-    ]
+    ].map { voice in
+        guard let goal = voice.performance.targetHz else { return voice }
+        return Voice(id: voice.id, name: voice.name, subtitle: voice.subtitle, art: voice.art,
+                     patch: voice.patch.following(goal, strength: 0.88))
+    }
 
     public static let featured: [Voice] = Array(bank.dropFirst(12)) + Array(bank.prefix(12))
 }

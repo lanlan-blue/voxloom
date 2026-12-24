@@ -25,6 +25,8 @@ typedef struct {
     float growl;   // gravel and subharmonic
     float wobble;  // pitch animation
     float tail;    // syllable release pitch bend, [-1, 1] down to up
+    float referenceHz; // nominal input pitch before the manual shift, 0 disables
+    float adapt;       // strength of long-term pitch correction
 } VLParams;
 
 // Allocate once, outside the render thread. Returns NULL on failure or

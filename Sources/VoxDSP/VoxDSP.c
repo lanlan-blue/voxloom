@@ -158,6 +158,8 @@ static VLParams clean(VLParams p) {
     p.growl = bounded(p.growl, 0, 1);
     p.wobble = bounded(p.wobble, 0, 1);
     p.tail = bounded(p.tail, -1, 1);
+    p.adapt = p.referenceHz >= 65 && p.referenceHz <= 580 ? bounded(p.adapt, 0, 1) : 0;
+    if (!p.adapt) p.referenceHz = 0;
     return p;
 }
 
@@ -260,14 +262,20 @@ void vl_process(VLProcessor *s, const float *input, float *output, int count, VL
         s->smooth = params;
         s->initialized = 1;
     }
-    vl_pitch_prepare(s->pitch, params.pitch, params.wobble, params.tail);
+    vl_pitch_prepare(s->pitch, params.pitch, params.wobble, params.tail, params.referenceHz, params.adapt);
     VLParams *p = &s->smooth;
     for (int i = 0; i < count; ++i) {
         update(p, params, s->slew);
         float x = input ? bounded(input[i], -8, 8) : 0;
         float dry = gated(s, x, p->gate);
         float wet = vl_pitch_tick(s->pitch, dry);
-        wet = vl_character_tick(s->character, wet, p);
+        // The character presets were voiced for full-rate transposition.
+        // Restore part of that spectral movement while compensating only
+        // the extra movement due to the talker's register.
+        VLParams timbre = *p;
+        if (params.adapt)
+            timbre.formant = bounded(p->formant + 0.57f * params.pitch - 0.23f * vl_pitch_correction(s->pitch), -8, 8);
+        wet = vl_character_tick(s->character, wet, &timbre);
         wet = color(s, wet, *p);
         wet = space(s, wet, *p);
         float voice = dry + p->mix * (wet - dry);

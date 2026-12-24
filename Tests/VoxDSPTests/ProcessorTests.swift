@@ -87,7 +87,8 @@ func livePitchChangesAvoidClicks(interval: Int) throws {
     let x = sine(295.6, seconds: 0.75)
     let p = VLParams(pitch: 3, tone: -0.4, robot: 0.6, radio: 0.3, reverb: 0.8,
                      echo: 0.65, drive: 0.2, mix: 0.85, gain: 1.2, gate: 0.3,
-                     formant: -1.8, nasal: 0.44, breath: 0.32, growl: 0.31, wobble: 0.7, tail: -0.5)
+                     formant: -1.8, nasal: 0.44, breath: 0.32, growl: 0.31, wobble: 0.7, tail: -0.5,
+                     referenceHz: 0, adapt: 0)
     let single = try render(x, p, block: x.count)
     let streamed = try render(x, p, block: 127)
     #expect(single == streamed)

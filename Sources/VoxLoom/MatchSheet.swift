@@ -37,7 +37,7 @@ struct MatchSheet: View {
                         Text("\(Int(result.sourceHz.rounded())) Hz  →  \(Int(result.referenceHz.rounded())) Hz")
                         Text("音高 \(signed(result.pitch))   ·   共振峰 \(signed(result.formant))   ·   明亮度 \(Int((result.tone * 100).rounded()))%")
                     }
-                    Text(personalize ? "以 190 Hz 为设计基准，最多补偿 5 个半音。可随时关闭。" : "应用后会替换当前调音。可继续微调，再点「另存音色」。")
+                    Text(personalize ? "以 190 Hz 为基准，最多补偿 5 个半音。替代普通角色的实时音域适配。" : "应用后会替换当前调音。可继续微调，再点「另存音色」。")
                         .foregroundColor(.soft).face(12)
                 }.face(14, .semibold).foregroundColor(.violet)
             } else if let failure {
@@ -47,9 +47,9 @@ struct MatchSheet: View {
                     .face(12).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                if s.adjustment != 0 {
-                    Button("关闭声线适配") {
-                        s.adjustment = 0
+                if s.adjustment != nil {
+                    Button("恢复自动适配") {
+                        s.adjustment = nil
                         s.select(s.voice)
                         s.panel = nil
                     }

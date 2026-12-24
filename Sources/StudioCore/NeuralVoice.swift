@@ -41,27 +41,29 @@ public struct NeuralVoice: Codable, Sendable, Equatable {
     }
 
     public func tuning(for mode: NeuralMode) -> Patch {
-        // The two checkpoints transfer pitch differently. Use less correction
-        // in the short-context model for the higher, nasal voice.
+        // Follow the converted voice conservatively. Large fixed resampling
+        // and throat filters can erase the identity the model just produced.
         let call = mode == .conversation
         switch style {
         case .xionger:
-            return Patch(pitch: call ? 1.6 : 1.9, tone: -0.09, drive: 0.04,
-                         formant: call ? -2.6 : -2.8, nasal: 0.72, growl: 0.14, wobble: 0.22, tail: 0.87)
+            return Patch(tone: -0.04, nasal: call ? 0.35 : 0.30, growl: 0.045, tail: 0.45)
+                .following(referenceHz, strength: 0.58)
         case .xiongda:
-            return Patch(pitch: call ? -2.4 : 1.7, tone: 0.10, drive: 0.05,
-                         formant: call ? 1.4 : -1.0, growl: 0.21, tail: -0.36)
+            return Patch(tone: 0.04, drive: 0.025, growl: call ? 0.12 : 0.09, tail: -0.20)
+                .following(referenceHz, strength: 0.48)
         case nil: break
         }
         // Pre-3.1 bindings don't carry a separate style field.
         switch source {
         case "熊二 · 公开合成试听":
-            return Patch(pitch: 2.7, tone: -0.05, formant: -1.8, nasal: 0.22, growl: 0.065, wobble: 0.22)
+            return Patch(tone: -0.05, nasal: 0.22, growl: 0.065).following(referenceHz, strength: 0.50)
         case "奶龙 · 公开参考片段":
-            return Patch(pitch: 9.6, tone: -0.10, drive: 0.035, formant: -2.8, nasal: 0.22, growl: 0.1, wobble: 0.39)
+            return Patch(pitch: 2, tone: -0.07, formant: -0.8, nasal: 0.18, wobble: 0.20)
+                .following(referenceHz, strength: 0.72)
         case "奶娃 · 公开合成试听":
-            return Patch(pitch: 3.4, tone: -0.07, formant: -0.7, breath: 0.08, wobble: 0.08)
-        default: return Patch()
+            return Patch(pitch: 1, tone: -0.04, formant: -0.3, breath: 0.06)
+                .following(referenceHz, strength: 0.68)
+        default: return Patch().following(referenceHz, strength: 0)
         }
     }
 }

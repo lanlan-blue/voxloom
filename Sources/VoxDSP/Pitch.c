@@ -1,4 +1,5 @@
 #include "Pitch.h"
+#include "Range.h"
 #include "Filter.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -7,6 +8,9 @@
 // without changing the stream length. The splice is aligned to the waveform,
 // not a fixed period. This is important on voiced consonants and low voices.
 struct VLPitch {
+    VLRange range;
+    float pulseAge, pulseStep, leftDelay, rightDelay, speed, lastSpeed;
+    float referenceHz, adapt, correction, trackingMix;
     double rate;
     int started;
     int hop, fade, radius, stride, age;
@@ -23,8 +27,16 @@ struct VLPitch {
     float samples[];
 };
 
-void vl_pitch_prepare(VLPitch *s, float semitones, float wobble, float tail) {
-    if (s->pitch == semitones && wobble == s->wobble && tail == s->tail) return;
+void vl_pitch_prepare(VLPitch *s, float semitones, float wobble, float tail, float referenceHz, float adapt) {
+    if (referenceHz != s->referenceHz || (adapt == 0) != (s->adapt == 0)) {
+        vl_range_clear(&s->range);
+        // Finish the current overlap even when switching roles.
+        s->correction = 0;
+    }
+    int change = s->adapt != adapt;
+    s->referenceHz = referenceHz;
+    s->adapt = adapt;
+    if (!change && s->pitch == semitones && wobble == s->wobble && tail == s->tail) return;
     s->pitch = semitones;
     s->wobble = wobble;
     if (wobble == 0) s->fast = s->slow = 0;
@@ -33,7 +45,10 @@ void vl_pitch_prepare(VLPitch *s, float semitones, float wobble, float tail) {
     s->nextRatio = exp2f(semitones / 12.0f);
 
     // Roll off frequencies which would fold over when reading faster.
-    double fastest = exp2(fmin(12, semitones + 2.75 * wobble + 3.5 * fmax(0, tail)) / 12.0);
+    double fastest = exp2(fmin(12, semitones + 8 * adapt + 2.75 * wobble + 3.5 * fmax(0, tail)) / 12.0);
+    // The pitch-synchronous path changes the read rate by at most 37%
+    // of the shift. Do not attenuate the upper speech band unnecessarily.
+    if (adapt) fastest = 1 + 0.37 * (fastest - 1);
     double edge = s->rate * 0.435 / fmax(1, fastest);
     s->target[0] = vl_filter(VL_LowPass, edge, s->rate, 0.541196);
     s->target[1] = vl_filter(VL_LowPass, edge, s->rate, 1.306563);
@@ -65,7 +80,8 @@ VLPitch *vl_pitch_create(double rate) {
     s->smoothRate = vl_follow(1.0 / (VL_TAU * 2700.0), rate);
     s->rampLength = (int)lrint(rate * 0.002);
     s->pitch = -100;
-    vl_pitch_prepare(s, 0, 0, 0);
+    vl_range_init(&s->range, rate);
+    vl_pitch_prepare(s, 0, 0, 0, 0, 0);
     return s;
 }
 
@@ -124,8 +140,18 @@ static float at(const VLPitch *s, float lag) {
 // per grain; tying this to host callbacks would change the sound with device
 // buffer size. Crossfades still use the old head's instantaneous speed.
 static float grain_ratio(VLPitch *s) {
-    if (!s->wobble && !s->tail) return s->nextRatio;
-    float pitch = s->pitch;
+    if (!s->wobble && !s->tail && !s->adapt) return s->nextRatio;
+    if (s->adapt) {
+        float goal = 0;
+        if (s->range.center > 0) {
+            float delta = 12 * log2f(s->referenceHz / s->range.center);
+            goal = s->adapt * fminf(8, fmaxf(-8, delta));
+        }
+        // Establish a new talker's register quickly, then preserve intonation.
+        float speed = s->range.count < 24 ? 0.11f : 0.025f;
+        s->correction += fminf(0.38f, fmaxf(-0.38f, speed * (goal - s->correction)));
+    }
+    float pitch = s->pitch + s->correction;
     if (s->wobble) {
         double t = s->phase;
         s->phase += s->hop / s->rate;
@@ -149,6 +175,37 @@ static float grain_ratio(VLPitch *s) {
         pitch += 3.5f * s->tail * s->bend;
     }
     return exp2f(fminf(12, fmaxf(-12, pitch)) / 12);
+}
+
+// Pitch-synchronous overlap-add. Share part of each shift with the
+// resampler to prevent cancellation on large pitch excursions. Both
+// heads follow the same 27 ms history, so fricatives can pass unpitched.
+static float tracked_voice(VLPitch *s) {
+    if (s->pulseAge >= s->pulseStep) {
+        s->pulseAge -= s->pulseStep;
+        s->leftDelay = s->pulseStep ? s->rightDelay : s->center;
+        s->lastSpeed = s->speed;
+        float period = s->range.period, ratio = s->ratio;
+        if (!s->range.confidence || period <= 0) {
+            s->pulseStep = s->rate * 0.004;
+            s->rightDelay = s->center;
+            s->speed = 0;
+        } else {
+            // Align to the closest input period. Repetition or omission
+            // of whole cycles keeps the average delay bounded.
+            float step = fminf(s->rate * 0.016, period / ratio);
+            float cycles = roundf((s->leftDelay - s->center + step) / period);
+            s->pulseStep = step;
+            s->rightDelay = s->leftDelay + step - cycles * period;
+            float delta = ratio - 1;
+            s->speed = delta * fminf(0.37f, 0.15f + fabsf(delta) * 0.55f);
+        }
+    }
+    float wall = s->pulseAge++;
+    float x = at(s, s->leftDelay - wall * s->lastSpeed);
+    float y = at(s, s->rightDelay + (s->pulseStep - wall) * s->speed);
+    float t = wall / s->pulseStep;
+    return x + t*t*(3 - 2*t)*(y-x);
 }
 
 float vl_pitch_tick(VLPitch *s, float sample) {
@@ -176,7 +233,8 @@ float vl_pitch_tick(VLPitch *s, float sample) {
     // Keep the history warm on bypass, but avoid adding latency or changing
     // the frequency response of a neutral voice.
     float result = sample;
-    int shifting = s->nextRatio != 1 || s->wobble > 0 || s->tail != 0;
+    if (s->adapt) vl_range_tick(&s->range, sample);
+    int shifting = s->nextRatio != 1 || s->wobble > 0 || s->tail != 0 || s->adapt > 0;
     if (s->tail) {
         s->level += s->attack * (fabsf(s->smooth) - s->level);
         float k = s->level > s->body ? s->bodyAttack : s->sustain;
@@ -191,6 +249,8 @@ float vl_pitch_tick(VLPitch *s, float sample) {
             // Start a wet stream fully wet. Crossfade only when enabling
             // pitch during a running stream, where a dry path already exists.
             if (!s->started) s->blend = 1;
+            s->trackingMix = s->adapt > 0;
+            s->pulseAge = s->pulseStep = s->speed = 0;
             s->ratio = s->oldRatio = grain_ratio(s);
             s->age = 0;
             s->lag = s->oldLag = s->center + 0.5f * s->hop * (s->ratio - 1);
@@ -201,17 +261,29 @@ float vl_pitch_tick(VLPitch *s, float sample) {
             // Even at +12 st the earliest old head has ~14 ms of history,
             // enough for the entire 6 ms overlap at double speed.
             int target = (int)lrintf(s->center + 0.5f * s->hop * (s->ratio - 1));
-            s->lag = find_lag(s, target);
+            if (s->trackingMix < 1) s->lag = find_lag(s, target);
+            else s->lag = s->center;
             s->age = 0;
         }
-        float y = at(s, s->lag);
-        if (s->age < s->fade) {
-            float x = at(s, s->oldLag);
-            float t = s->age * s->ramp;
-            y = x + (t * t * (3 - 2 * t)) * (y - x);
-            s->oldLag += 1 - s->oldRatio;
+        // Crossfade between algorithms when the control crosses zero.
+        // While tracking, keep a valid fallback lag for the next transition.
+        float y = 0;
+        if (s->trackingMix < 1) {
+            y = at(s, s->lag);
+            if (s->age < s->fade) {
+                float x = at(s, s->oldLag);
+                float t = s->age * s->ramp;
+                y = x + (t * t * (3 - 2 * t)) * (y - x);
+                s->oldLag += 1 - s->oldRatio;
+            }
+            s->lag += 1 - s->ratio;
         }
-        s->lag += 1 - s->ratio;
+        if (s->trackingMix > 0 || s->adapt) {
+            float voiced = tracked_voice(s);
+            y = s->trackingMix == 1 ? voiced : y + s->trackingMix * (voiced - y);
+            s->trackingMix = s->adapt ? fminf(1, s->trackingMix + s->ramp)
+                                      : fmaxf(0, s->trackingMix - s->ramp);
+        }
         s->age++;
         s->blend = !shifting ? fmaxf(0, s->blend - s->ramp)
                              : fminf(1, s->blend + s->ramp);
@@ -220,4 +292,8 @@ float vl_pitch_tick(VLPitch *s, float sample) {
     s->started = 1;
     s->cursor = (s->cursor + 1) & s->mask;
     return result;
+}
+
+float vl_pitch_correction(const VLPitch *s) {
+    return fminf(12, fmaxf(-12, s->pitch + s->correction)) - s->pitch;
 }

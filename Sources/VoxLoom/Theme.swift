@@ -235,7 +235,7 @@ struct Library: View {
                     s.stopPlayback()
                     s.panel = .match
                 } label: {
-                    Label(s.adjustment == 0 ? "参考调音" : "适配已开", systemImage: "waveform.badge.plus")
+                    Label(s.adjustment == nil ? "参考调音" : "固定补偿", systemImage: "waveform.badge.plus")
                         .face(13, .semibold).foregroundColor(.violet)
                         .padding(.horizontal, 12).frame(height: 33).tile(Color(0xece7ff), 11)
                 }.disabled(s.pending || s.active).help("从参考音频估算调音台参数，不替换 AI 声线")

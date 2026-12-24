@@ -50,7 +50,7 @@ struct NeuralSheet: View {
                     do { try s.linkAI(next, to: s.voice) }
                     catch { self.error = error.localizedDescription }
                 })).toggleStyle(.switch).face(13, .medium).disabled(working != nil || s.neural == nil)
-                    .help("套用该角色的音高、共振和尾音。只改变后期，不改变咬字或口音。")
+                    .help("根据参考音高微调音域、共鸣和尾音。只改变后期，不改变咬字或口音。")
             }
             Text("请使用有权使用的单人对白，避开音乐和重叠人声。视频只读取第一条音轨。")
                 .face(13).fixedSize(horizontal: false, vertical: true)

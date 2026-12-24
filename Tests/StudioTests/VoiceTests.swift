@@ -49,6 +49,7 @@ import VoxDSP
     let voice = try #require(decoded.first)
     #expect(voice.id == "old" && voice.name == "我的电台" && voice.art == 7)
     let p = voice.patch.parameters()
+    #expect(p.referenceHz == 0 && p.adapt == 0)
     #expect(p.pitch == -3 && p.tone == 0.21 && p.robot == 0.12)
     #expect(p.radio == 0.85 && p.reverb == 0.1 && p.echo == 0.14)
     #expect(p.drive == 0.17 && p.mix == 0.93 && p.gate == 0.22)
@@ -159,5 +160,25 @@ func pitchContoursFlushDelayedVoiceWithoutExtendingBypass(useTail: Bool) throws 
     for (label, badge) in [("熊二 · 百度合成参考", "AI·合成"), ("奶龙 · 公开参考片段", "AI·待核"), ("本机对白选段", "AI")] {
         let v = try NeuralVoice(vector: Array(repeating: 0.1, count: 256), referenceHz: 165, source: label)
         #expect(v.badge == badge)
+    }
+}
+
+@Test func adaptiveCharacterSettingsPreserveOffsetsAndOlderVoices() throws {
+    for voice in Voice.bank {
+        let base = voice.patch
+        if voice.art < 12 {
+            #expect(base.referenceHz == 0 && base.adapt == 0)
+            continue
+        }
+        let hz = try #require(voice.performance.targetHz)
+        #expect(abs(base.referenceHz * exp2(base.pitch / 12) - hz) < 0.01)
+        #expect(base.adapt > 0 && base.adapt <= 1)
+        var adjusted = base
+        adjusted.pitch += 1
+        let params = adjusted.parameters()
+        #expect(params.referenceHz == base.referenceHz && params.pitch == base.pitch + 1)
+        #expect(adjusted.parameters(enabled: false).adapt == 0)
+        let saved = try JSONEncoder().encode(adjusted)
+        #expect(try JSONDecoder().decode(Patch.self, from: saved) == adjusted)
     }
 }

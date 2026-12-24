@@ -1,4 +1,4 @@
-# VoxLoom 3.1.1
+# VoxLoom 3.2.0
 
 A native Mac voice changer with a Chinese interface and an optional virtual microphone. The [universal ZIP](https://github.com/lanlan-blue/voxloom/releases/latest/download/VoxLoom-macOS.zip) supports Apple Silicon and Intel running macOS 14 or later. [Release checksums](https://github.com/lanlan-blue/voxloom/releases/latest/download/SHA256SUMS.txt) accompany each build.
 
@@ -15,6 +15,8 @@ All 36 cards start as local DSP presets, including 12 cartoon impressions, 12 hu
 5. For file conversion, drag a recording into **文件变声** to compare the original with the processed result and export a mono 16-bit WAV. Use **参考调音** to estimate DSP settings from a reference or adapt regular presets to your speaking pitch.
 
 **试说** records up to eight seconds of your own speech after you click **开始录音**. The temporary take stays on this Mac and bypasses the virtual cable and monitoring. Click another card and **试听** to hear the same take again. Close the window or choose **删除上次试说** to delete the take.
+
+**基础 → 音域适配** adjusts the pitch offset to the talker's typical register. The 24 cartoon and human presets use it during auditions, microphone capture and file export. Set it to zero for fixed transposition. User-imported AI profiles start with adaptation off. The [evaluation](VoiceRange.md) compares processed audio with the stored reference and does not establish resemblance to a broadcast character.
 
 For 熊大 and 熊二, enable **早期动画调音** in the AI panel once a voice is bound. **尾音走向** bends fading syllables down or up. Pronunciation and dialect still come from the speaker.
 

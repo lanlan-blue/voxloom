@@ -228,6 +228,11 @@ struct Inspector: View {
                     Spacer(minLength: 0)
                     Fader(title: "噪声门", value: $s.patch.gate)
                 } else {
+                    if s.patch.referenceHz > 0 {
+                        Fader(title: "音域适配", value: $s.patch.adapt, accent: Color.mintGlow)
+                            .help("根据连续说话的音高自动补偿，保留声调起伏。向左拉到底可关闭。")
+                        Spacer(minLength: 0)
+                    }
                     Fader(title: "低吼", value: $s.patch.growl)
                     Spacer(minLength: 0)
                     Fader(title: "明亮度", value: $s.patch.tone, range: -1...1)

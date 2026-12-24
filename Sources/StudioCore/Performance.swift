@@ -4,17 +4,17 @@ import Foundation
 public struct Performance: Sendable {
     public let line: String
     public let rate: Int
-    /// Approximate pitch centre of a role audition. A fixed narration source
-    /// can otherwise bias the whole collection high or low. Not used live.
-    public let previewHz: Float?
+    /// Design target for ordinary effects, not a measurement of an actor.
+    /// Microphone, audition and offline paths use the same register tracker.
+    public let targetHz: Float?
     public let cue: String
     public let keywords: String
     public let reference: URL?
 
-    init(_ line: String, _ rate: Int, _ previewHz: Float?, _ cue: String, _ keywords: String, _ link: String? = nil) {
+    init(_ line: String, _ rate: Int, _ targetHz: Float?, _ cue: String, _ keywords: String, _ link: String? = nil) {
         self.line = line
         self.rate = rate
-        self.previewHz = previewHz
+        self.targetHz = targetHz
         self.cue = cue
         self.keywords = keywords
         reference = link.flatMap(URL.init(string:))
