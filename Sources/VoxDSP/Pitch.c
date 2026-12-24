@@ -186,7 +186,9 @@ static float tracked_voice(VLPitch *s) {
         s->leftDelay = s->pulseStep ? s->rightDelay : s->center;
         s->lastSpeed = s->speed;
         float period = s->range.period, ratio = s->ratio;
-        if (!s->range.confidence || period <= 0) {
+        // The read heads lag the analysis window. Bridge up to four
+        // missed 6 ms estimates instead of snapping back mid-vowel.
+        if (s->range.missing > 4 || period <= 0) {
             s->pulseStep = s->rate * 0.004;
             s->rightDelay = s->center;
             s->speed = 0;

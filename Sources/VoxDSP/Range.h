@@ -10,7 +10,7 @@ typedef struct {
     VLHistory lp, hp;
     int divisor, skip, head, hop, until, size, lag;
     float rate, history[2 * 336];
-    float voiced[81], center, period, peak, confidence;
+    float voiced[81], center, period, peak;
     int count, cursor, missing, parity;
 } VLRange;
 

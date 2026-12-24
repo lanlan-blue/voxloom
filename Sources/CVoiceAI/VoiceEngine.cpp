@@ -2,6 +2,7 @@
 // and kiarina's tool/onnx_stream.py (Apache-2.0, see NOTICE). C++ port with
 // 40 ms I/O, staggered synthesis, bounded lookahead, silence and rate handling.
 #include "CVoiceAI.h"
+#include "Continuity.h"
 #define ORT_API_MANUAL_INIT
 #include "vendor/onnxruntime_cxx_api.h"
 #include <algorithm>
@@ -156,8 +157,7 @@ struct VLNeural {
     Buffer noiseTail, melTail, waveTail, audio = Buffer(preroll);
     std::mt19937 rng{32719};
     std::normal_distribution<float> gaussian;
-    Buffer peaks = Buffer(preroll/hop + 4);
-    float gain = 0;
+    voxloom::SpeechEnvelope envelope{preroll + fft - stride};
 
     VLNeural(Ort::Env &env, const std::string &root, int block, const float *target, bool call)
         : preroll(call ? callPadding : qualityPadding), chunk(call ? 4 : 12), step(call ? 8 : 16),
@@ -245,49 +245,49 @@ struct VLNeural {
         }
         position+=chunk;
         consume(content,chunk*256);
-        // Vocos drops one frame. Preserve two mel frames and blend ten ms of PCM.
-        int padding = melTail.empty() ? 0 : 2, n = chunk+padding;
-        Buffer mel(80*n);
+        // Give Vocos up to 80 ms of committed history and 20 ms of
+        // already decoded lookahead. Never cache the speculative frames.
+        constexpr int left = 8, right = 2;
+        static_assert(stride == voxloom::overlap && voxloom::radius < stride);
+        int history = int(melTail.size()/80);
+        int n = history + chunk + right;
+        int retain = std::min(history + chunk, left);
+        Buffer mel(80*n), cache(80*retain);
         for (int k=0; k<80; ++k) {
-            for (int i=0; i<padding; ++i) mel[k*n+i] = melTail[k*2+i];
-            for (int i=0; i<chunk; ++i) mel[k*n+i+padding] = .5f*(1+x[i*80+k]);
+            auto row = mel.begin() + k*n;
+            std::copy_n(melTail.begin() + k*history, history, row);
+            for (int i=0; i<chunk+right; ++i) row[history+i] = .5f*(1+x[i*80+k]);
+            std::copy_n(row+history+chunk-retain, retain, cache.begin()+k*retain);
         }
-        melTail.resize(160);
-        for (int k=0; k<80; ++k) std::copy_n(&mel[(k+1)*n-2],2,&melTail[k*2]);
+        melTail.swap(cache);
         vocoder.add(mel.data(), {1,80,n});
         auto parts = vocoder.run();
         auto &wave = parts.at(0);
         check(wave.size()==size_t(n-1)*stride, "声码器长度有误。");
-        for (size_t j=0; j<waveTail.size(); ++j) {
-            float a = float(j)/(stride-1);
-            wave[j] = waveTail[j]*(1-a)+wave[j]*a;
+
+        // Vocos drops one frame, and one frame is saved for overlap.
+        // After the first block, even the shorter model has >=4 past
+        // frames and two future frames, enough for both search margins.
+        auto start = wave.begin() + std::max(0,history-2)*stride;
+        auto end = wave.begin() + (history+chunk-2)*stride;
+        if (!waveTail.empty()) {
+            int shift = voxloom::join(waveTail.data(), &*start);
+            start += shift;
+            end += shift;
         }
-        waveTail.assign(wave.end()-stride,wave.end());
-        audio.insert(audio.end(),wave.begin(),wave.end()-stride);
+        waveTail.assign(end, end+stride);
+        audio.insert(audio.end(), start, end);
     }
 
     void process(const float *input, float *output) {
         down.run(input,samples.data()+240);
-        std::rotate(peaks.begin(),peaks.begin()+1,peaks.end());
-        peaks.back() = 0;
-        for (int j=240; j<240+hop; ++j) peaks.back() = std::max(peaks.back(), std::abs(samples[j]));
+        envelope.push(samples.data()+240, hop);
         encode();
         // A 160 ms encoder produces four 120 ms decoder windows every
         // three runs. Carry the extra window to the next 40 ms worker tick.
         if (content.size()>=size_t(chunk+4)*256) synthesize();
         check(audio.size()>=hop && audio.size()<12*hop, "流式输出不同步。");
-        // Align the gate to the original input blocks. The PCM queue starts
-        // halfway through a block, so the peak window advances mid-tick.
-        const int split = preroll % hop;
-        for (int part=0; part<2; ++part) {
-            const auto begin = peaks.begin()+part;
-            float peak = *std::max_element(begin,begin+4);
-            float target = std::clamp((peak-.0007f)*500.f,0.f,1.f);
-            for (int i=part ? split : 0; i<(part ? hop : split); ++i) {
-                gain += (target-gain)*(target>gain ? .02f : .005f);
-                audio[i] *= gain;
-            }
-        }
+        envelope.apply(audio.data(), hop);
         up.run(audio.data(),output);
         consume(audio,hop);
         for (int i=0;i<up.target;++i) {

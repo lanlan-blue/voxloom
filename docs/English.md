@@ -1,4 +1,4 @@
-# VoxLoom 3.2.0
+# VoxLoom 3.2.1
 
 A native Mac voice changer with a Chinese interface and an optional virtual microphone. The [universal ZIP](https://github.com/lanlan-blue/voxloom/releases/latest/download/VoxLoom-macOS.zip) supports Apple Silicon and Intel running macOS 14 or later. [Release checksums](https://github.com/lanlan-blue/voxloom/releases/latest/download/SHA256SUMS.txt) accompany each build.
 

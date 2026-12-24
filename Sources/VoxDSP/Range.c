@@ -17,7 +17,7 @@ void vl_range_clear(VLRange *r) {
     r->lp = r->hp = (VLHistory){0};
     r->skip = r->head = r->cursor = r->count = r->missing = r->parity = 0;
     r->until = r->size;
-    r->period = r->center = r->peak = r->confidence = 0;
+    r->period = r->center = r->peak = 0;
     memset(r->history, 0, sizeof(r->history));
 }
 
@@ -42,7 +42,6 @@ static float estimate(VLRange *r) {
         float right = sum > 1e-12f ? lag * diff / sum : 1;
         if (lag - 1 >= r->rate / 590 && middle < 0.23f && middle <= right && middle < left) {
             float sub = (left - right) / fmaxf(1e-8f, 2 * (left - 2 * middle + right));
-            r->confidence = 1 - middle;
             return lag - 1 + sub;
         }
         left = middle;
@@ -64,7 +63,6 @@ void vl_range_tick(VLRange *r, float x) {
     float period = estimate(r);
     r->parity ^= 1;
     if (period == 0) {
-        r->confidence = 0;
         if (r->missing < 500 && ++r->missing == 500) {
             r->count = r->cursor = 0;
             r->center = 0;
